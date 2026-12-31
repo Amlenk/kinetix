@@ -54,6 +54,20 @@ const tapText = async (pattern) => {
   }
   throw new Error(`Nothing on screen matches ${pattern}`);
 };
+/** Center of a wide white pill in the screen's middle, or null. */
+const whiteButton = async () => {
+  const { PNG } = await import('pngjs');
+  const png = PNG.sync.read(execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 5e7 }));
+  const white = (y) => { const i = (y * png.width + Math.round(png.width * 0.25)) * 4; return png.data[i] > 250 && png.data[i + 1] > 250 && png.data[i + 2] > 250; };
+  for (let y = 400; y < 1950; y++) {
+    if (!white(y)) continue;
+    let end = y;
+    while (white(end) && end < 2000) end++;
+    if (end - y > 80 && end - y < 160) return [png.width / 2, (y + end) / 2];
+    y = end;
+  }
+  return null;
+};
 const back = () => adb('shell', 'input', 'keyevent', '4');
 const start = () => adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`);
 
@@ -159,6 +173,11 @@ try {
     for (let i = 0; i < 8 && !at; i++) {
       adb('shell', 'input', 'swipe', '540', '1600', '540', '1000', '400'); await wait(1200);
       at = find(/^Start workout$/, 350, 2000);
+      if (!at) {
+        // Older WebViews can report stale positions after a scroll. Fall back to the white button itself.
+        writeFileSync(`shots/${sdk}-ui-${i}.xml`, adb('shell', 'cat', '/sdcard/ui.xml'));
+        at = await whiteButton();
+      }
     }
     adb('shell', 'input', 'tap', ...at.map((v) => String(Math.round(v)))); await wait(1500); await shot('release-workout');
     check('screen stays on in a workout', awake());

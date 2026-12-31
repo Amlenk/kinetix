@@ -59,7 +59,7 @@ jobs:
         with:
           name: apks
           path: out
-      - run: npm install --no-save --prefix android/e2e playwright-core@1
+      - run: npm install --no-save --prefix android/e2e playwright-core@1 pngjs@7
       - name: Turn on hardware acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
