@@ -1,0 +1,29 @@
+import { exerciseById } from '../data/exercises';
+import { DAYS, type FoodLogEntry, type LoggedSet, type PlannedExercise, type Session, type WeekPlan } from '../data/types';
+import { ACTIVITY, type Profile } from './nutrition';
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isNum = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
+const isText = (v: unknown, max = 200): v is string => typeof v === 'string' && v.length <= max;
+const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const isExercise = (v: unknown): v is string => typeof v === 'string' && exerciseById.has(v);
+
+const isSet = (v: unknown): v is LoggedSet => isObj(v) && isNum(v.kg, 0, 2000) && isNum(v.reps, 0, 3600);
+const isPlanned = (v: unknown): v is PlannedExercise => isObj(v) && isText(v.uid) && isExercise(v.exerciseId) && isNum(v.sets, 1, 20) && isNum(v.reps, 1, 600);
+
+export const isPlan = (v: unknown): v is WeekPlan =>
+  isObj(v) && DAYS.every((d) => { const day = v[d]; return isObj(day) && isText(day.title) && Array.isArray(day.items) && day.items.every(isPlanned); });
+
+const isSession = (v: unknown): v is Session =>
+  isObj(v) && isText(v.id) && isDate(v.date) && isText(v.title) && isNum(v.seconds, 0, 172800) &&
+  Array.isArray(v.entries) && v.entries.every((e) => isObj(e) && isExercise(e.exerciseId) && Array.isArray(e.sets) && e.sets.every(isSet));
+export const isSessions = (v: unknown): v is Session[] => Array.isArray(v) && v.every(isSession);
+
+export const isProfile = (v: unknown): v is Profile =>
+  isObj(v) && (v.sex === 'male' || v.sex === 'female') && isNum(v.age, 18, 100) && isNum(v.heightCm, 120, 230) && isNum(v.weightKg, 30, 300) &&
+  ACTIVITY.some((a) => a.factor === v.activity) && isNum(v.goal, -500, 300) && isNum(v.proteinPerKg, 1, 3) && isNum(v.fatPerKg, 0.4, 1.5);
+
+const isEntry = (v: unknown): v is FoodLogEntry =>
+  isObj(v) && isText(v.id) && isDate(v.date) && isText(v.name) && isText(v.detail, 500) && isNum(v.protein, 0, 2000) && isNum(v.carbs, 0, 2000) && isNum(v.fat, 0, 2000);
+export const isFoodLog = (v: unknown): v is FoodLogEntry[] => Array.isArray(v) && v.every(isEntry);
