@@ -12,6 +12,8 @@ const inBrowser = typeof window !== 'undefined';
 const standalone = () =>
   inBrowser && (matchMedia('(display-mode: standalone)').matches || ('standalone' in navigator && navigator.standalone === true));
 
+/** iPhones and iPads. Recent iPads call themselves Macs, but Macs have no touch screen. */
+export const isApple = inBrowser && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1));
 export const canKeepAwake = inBrowser && 'wakeLock' in navigator;
 
 const device = createStore<{ installed: boolean; offline: boolean; prompt: InstallEvent | null }>({ installed: standalone(), offline: false, prompt: null });

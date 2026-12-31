@@ -3,7 +3,7 @@ import { exportBackup, parseBackup } from '../lib/backup';
 import { playChime } from '../lib/chime';
 import { today } from '../lib/dates';
 import { clearEverything, data, REST_CHOICES, setSettings, useData } from '../state/data';
-import { canKeepAwake, install, useDevice } from '../state/device';
+import { canKeepAwake, install, isApple, useDevice } from '../state/device';
 import { toast, ui, useUi } from '../state/ui';
 import { CloseIcon, ConfirmButton, Modal, Segmented, Toggle } from './ui';
 
@@ -55,15 +55,15 @@ function Body() {
 
   return (
     <div className="max-h-[88dvh] overflow-y-auto">
-      <div className="flex items-center justify-between border-b border-line py-3 pr-3 pl-5">
+      <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-card py-3 pr-3 pl-5">
         <h2 className="text-xl font-semibold">Settings</h2>
         <button type="button" onClick={close} aria-label="Close" className="grid size-11 place-items-center rounded-full hover:bg-raised"><CloseIcon /></button>
       </div>
       <div className="divide-y divide-line px-5">
         <div className="flex flex-wrap items-center justify-between gap-3 py-4"><span className="font-medium">Units</span><Segmented label="Units" value={settings.unit} onChange={(unit) => setSettings({ unit })} options={[{ value: 'kg', label: 'kg and cm' }, { value: 'lbs', label: 'lbs and ft' }]} /></div>
         <div className="flex flex-wrap items-center justify-between gap-3 py-4"><span className="font-medium">Default rest</span><Segmented label="Default rest" value={settings.restSeconds} onChange={(restSeconds) => setSettings({ restSeconds })} options={REST_CHOICES.map((s) => ({ value: s, label: <span className="num">{s}s</span> }))} /></div>
-        <div className="flex flex-wrap items-center justify-between gap-3 py-4"><Toggle label="Chime when rest ends" on={settings.sound} onChange={(sound) => setSettings({ sound })} /><button type="button" className="pill pill-line" onClick={() => { if (!playChime()) toast('Sound is blocked in this browser'); }}>Test chime</button></div>
-        {canKeepAwake && <div className="py-4"><Toggle label="Keep screen on during a workout" on={settings.keepAwake} onChange={(keepAwake) => setSettings({ keepAwake })} /></div>}
+        <div className="flex flex-wrap items-center justify-between gap-3 py-4"><span className="-ml-2"><Toggle label="Chime when rest ends" on={settings.sound} onChange={(sound) => setSettings({ sound })} /></span><button type="button" className="pill pill-line" onClick={() => { if (!playChime()) toast('Sound is blocked in this browser'); }}>Test chime</button></div>
+        {canKeepAwake && <div className="py-4"><span className="-ml-2"><Toggle label="Keep screen on during a workout" on={settings.keepAwake} onChange={(keepAwake) => setSettings({ keepAwake })} /></span></div>}
         {(offline || installed) && (
           <section className="flex flex-wrap items-center justify-between gap-3 py-5">
             <div className="min-w-0 flex-1 basis-64">
@@ -71,7 +71,8 @@ function Body() {
               <p className="mt-1 text-sm text-muted">
                 {installed ? 'KINETIX opens full screen and works without a connection.'
                   : canPrompt ? 'Opens full screen from your home screen and works without a connection.'
-                    : 'Works without a connection. For a full-screen icon, open your browser menu and choose Add to Home Screen. On an iPhone it is in the Share menu, and the icon keeps its own data, so move yours across with a backup.'}
+                    : isApple ? 'Works without a connection. For a full-screen icon, open the Share menu and choose Add to Home Screen. The icon keeps its own data, so move yours across with a backup.'
+                      : 'Works without a connection. For a full-screen icon, open your browser menu and choose Add to Home Screen or Install.'}
               </p>
             </div>
             {canPrompt && !installed && <button type="button" className="pill pill-white" onClick={() => void install()}>Install</button>}
