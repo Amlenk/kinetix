@@ -1,13 +1,13 @@
 import { demoSessions } from '../data/demo';
 import { exerciseById } from '../data/exercises';
-import type { Day, DayPlan, FoodLogEntry, PlannedExercise, Session, WeekPlan } from '../data/types';
+import type { Day, DayPlan, FoodItem, FoodLogEntry, PlannedExercise, Session, WeekPlan } from '../data/types';
 import { today } from '../lib/dates';
 import { emptyPlan, newId } from '../lib/generator';
 import type { Profile } from '../lib/nutrition';
 import { load, save } from '../lib/storage';
 import { createStore, useStore } from '../lib/store';
 import type { WeightUnit } from '../lib/units';
-import { isFoodLog, isPlan, isProfile, isSessions } from '../lib/validate';
+import { isFoodLog, isFoods, isPlan, isProfile, isSessions } from '../lib/validate';
 
 export interface Settings {
   unit: WeightUnit;
@@ -35,6 +35,8 @@ export interface AppData {
   sessions: Session[];
   profile: Profile;
   foodLog: FoodLogEntry[];
+  /** Foods people made themselves, and packaged brands they have logged. */
+  myFoods: FoodItem[];
 }
 
 export const data = createStore<AppData>({
@@ -43,10 +45,11 @@ export const data = createStore<AppData>({
   sessions: load('sessions', [], isSessions),
   profile: load('profile', DEFAULT_PROFILE, isProfile),
   foodLog: load('foodLog', [], isFoodLog),
+  myFoods: load('myFoods', [], isFoods),
 });
 export const useData = <S,>(selector: (s: AppData) => S) => useStore(data, selector);
 
-const KEYS = ['settings', 'plan', 'sessions', 'profile', 'foodLog'] as const;
+const KEYS = ['settings', 'plan', 'sessions', 'profile', 'foodLog', 'myFoods'] as const;
 let previous = data.get();
 let onSaveError: (() => void) | undefined;
 export const whenSaveFails = (fn: () => void) => { onSaveError = fn; };
@@ -107,9 +110,14 @@ export const clearSessions = () => data.set({ sessions: [] });
 
 /* Food */
 export const logFood = (entry: Omit<FoodLogEntry, 'id' | 'date'>, date = today()) => data.set((s) => ({ foodLog: [...s.foodLog, { ...entry, id: newId(), date }] }));
+export const updateFoodEntry = (id: string, entry: Omit<FoodLogEntry, 'id' | 'date'>) => data.set((s) => ({ foodLog: s.foodLog.map((x) => (x.id === id ? { ...entry, id, date: x.date } : x)) }));
 export const removeFood = (id: string) => data.set((s) => ({ foodLog: s.foodLog.filter((x) => x.id !== id) }));
 
+/** Adds a food, or replaces the one with the same id. */
+export const keepFood = (food: FoodItem) => data.set((s) => ({ myFoods: [food, ...s.myFoods.filter((f) => f.id !== food.id)] }));
+export const forgetFood = (id: string) => data.set((s) => ({ myFoods: s.myFoods.filter((f) => f.id !== id) }));
+
 export const clearEverything = () =>
-  data.set({ settings: DEFAULT_SETTINGS, plan: emptyPlan(), sessions: [], profile: DEFAULT_PROFILE, foodLog: [] });
+  data.set({ settings: DEFAULT_SETTINGS, plan: emptyPlan(), sessions: [], profile: DEFAULT_PROFILE, foodLog: [], myFoods: [] });
 
 export { isSettings, withDefaults };

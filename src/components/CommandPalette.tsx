@@ -36,7 +36,7 @@ function Palette({ target }: { target: PaletteMode }) {
       selectMuscle(hit.id as MuscleId);
     } else {
       openTab('meals');
-      ui.set({ mealId: hit.id });
+      ui.set({ mealId: hit.id, mealsView: 'recipes' });
     }
   };
   const onKeyDown = (e: KeyboardEvent) => {

@@ -6,6 +6,12 @@ export const kcalOf = (m: Macros) => m.protein * 4 + m.carbs * 4 + m.fat * 9;
 export const addMacros = (a: Macros, b: Macros): Macros => ({ protein: a.protein + b.protein, carbs: a.carbs + b.carbs, fat: a.fat + b.fat });
 export const NO_MACROS: Macros = { protein: 0, carbs: 0, fat: 0 };
 
+export type DayTotal = Macros & { kcal: number };
+export const entryKcal = (e: Macros & { kcal?: number }) => e.kcal ?? kcalOf(e);
+/** Uses each food's own calories where they are known, so fiber and alcohol count properly. */
+export const sumDay = (entries: (Macros & { kcal?: number })[]): DayTotal =>
+  entries.reduce<DayTotal>((a, e) => ({ ...addMacros(a, e), kcal: a.kcal + entryKcal(e) }), { ...NO_MACROS, kcal: 0 });
+
 export type Sex = 'male' | 'female';
 export interface Profile {
   sex: Sex;

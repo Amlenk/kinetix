@@ -1,6 +1,6 @@
 # KINETIX
 
-A muscle atlas, training planner, workout logger, calorie calculator and meal scaler. Static site, no backend, no accounts, no locked features. Everything you enter stays in your browser.
+A muscle atlas, training planner, workout logger, calorie calculator and meal scaler. Static site, no backend, no accounts, no locked features. Everything you log stays in your browser. The packaged-brand food search sends only the words you type to Open Food Facts.
 
 ## Run it
 
@@ -35,7 +35,20 @@ src/
   tests/       unit and data checks
 ```
 
-To add an exercise, edit `src/data/exercises.ts`. To add a food or a meal, edit `src/data/meals.ts`. The tests check that each entry points to muscles, movements, swaps and foods that exist.
+### Food data
+
+| Source | What it holds | Works offline |
+| --- | --- | --- |
+| `scripts/foods/lists.mjs` | About 200 everyday foods and Indian dishes with household servings. Dishes are worked out from a recipe and its cooked weight | Yes |
+| USDA FoodData Central, SR Legacy (public domain) | About 6,200 more generic foods | Yes |
+| [Open Food Facts](https://world.openfoodfacts.org) (ODbL) | Packaged brands, looked up live by name or barcode | Only brands you have logged |
+| Your own foods | Anything you add from a label | Yes |
+
+Edit `scripts/foods/lists.mjs`, then run `npm run foods` to rebuild `src/data/foods.json` and `src/data/foods-usda.json`. The USDA values are read from the `tempo-food-db` package: food nutrition data from TempoLife (tempolife.app), CC-BY-4.0. Only its USDA rows are used.
+
+Brand search runs when you ask for it, not while you type, because Open Food Facts limits how often it can be called. It sends the search words and nothing else.
+
+To add an exercise, edit `src/data/exercises.ts`. To add a recipe, edit `src/data/meals.ts`. The tests check that each entry points to muscles, movements, swaps and foods that exist.
 
 ## On a phone
 
@@ -47,7 +60,7 @@ The offline list is written at build time by the small plugin in `vite.config.ts
 
 ## Android app
 
-`android/` wraps the built site in a small native app. It carries every file with it, asks for no permissions (not even internet), and keeps data in its own private storage. It needs Android 8 or newer and an up-to-date Android System WebView. It does not update itself: share a new APK for each version.
+`android/` wraps the built site in a small native app. It carries every file with it and keeps data in its own private storage. Its one permission is internet, used only by the packaged-brand search: `MainActivity` refuses every address except Open Food Facts. It needs Android 8 or newer and an up-to-date Android System WebView. It does not update itself: share a new APK for each version.
 
 ```bash
 npm run build

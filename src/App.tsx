@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { FoodSheet } from './components/food/FoodSheet';
 import { CommandPalette } from './components/CommandPalette';
 import { RestTimer } from './components/RestTimer';
 import { SettingsModal } from './components/SettingsModal';
@@ -53,6 +54,7 @@ export function App() {
       <RestTimer />
       <Toasts />
       <CommandPalette />
+      <FoodSheet />
       <SplitGenerator />
       <SettingsModal />
     </>

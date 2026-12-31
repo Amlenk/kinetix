@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
+import { FoodSearch } from '../components/food/FoodSearch';
 import { MacroBar } from '../components/Macros';
 import { NumberField, PageTitle, Segmented, Slider } from '../components/ui';
 import { foodById, MEALS, mealById } from '../data/meals';
 import type { Meal, MealTag } from '../data/types';
 import { today } from '../lib/dates';
-import { addMacros, ingredientMacros, kcalOf, NO_MACROS, scaleMeal, targetsFor, totalMacros, type ScaleBy, type ScaleMode } from '../lib/nutrition';
+import { ingredientMacros, kcalOf, scaleMeal, sumDay, targetsFor, totalMacros, type ScaleBy, type ScaleMode } from '../lib/nutrition';
 import { round } from '../lib/units';
 import { data, logFood, removeFood, useData } from '../state/data';
 import { openTab, toast, ui, useUi } from '../state/ui';
@@ -12,6 +13,18 @@ import { openTab, toast, ui, useUi } from '../state/ui';
 const FILTERS: ('All' | MealTag)[] = ['All', 'Indian', 'Vegetarian', 'Vegan', 'Breakfast', 'Quick'];
 
 export function Meals() {
+  const view = useUi((s) => s.mealsView);
+  return (
+    <div className="page">
+      <PageTitle title="Meals" actions={<Segmented label="Meals view" value={view} onChange={(mealsView) => ui.set({ mealsView })} options={[{ value: 'foods', label: 'Search foods' }, { value: 'recipes', label: 'Recipes' }]} />}>
+        {view === 'foods' ? 'Search any food or brand, set the amount, and log it.' : 'Choose a recipe, set the protein or calories you need, and every ingredient follows in grams.'}
+      </PageTitle>
+      {view === 'foods' ? <FoodSearch /> : <Recipes />}
+    </div>
+  );
+}
+
+function Recipes() {
   const mealId = useUi((s) => s.mealId);
   const [filter, setFilter] = useState<'All' | MealTag>('All');
   const list = MEALS.filter((m) => filter === 'All' || m.tags.includes(filter));
@@ -21,8 +34,7 @@ export function Meals() {
     if (window.innerWidth < 1024) requestAnimationFrame(() => document.getElementById('meal')?.scrollIntoView({ behavior: 'smooth' }));
   };
   return (
-    <div className="page">
-      <PageTitle title="Meals">Choose a meal, set the protein or calories you need, and every ingredient follows in grams.</PageTitle>
+    <>
       <div role="group" aria-label="Filter meals" className="mt-6 flex flex-wrap gap-2">{FILTERS.map((f) => <button key={f} type="button" aria-pressed={f === filter} onClick={() => setFilter(f)} className={`pill ${f === filter ? 'bg-ink text-canvas' : 'pill-line'}`}>{f}</button>)}</div>
       <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
         <ul className="border-t border-line max-lg:grid max-lg:gap-x-6 sm:max-lg:grid-cols-2">
@@ -41,7 +53,7 @@ export function Meals() {
         </ul>
         <MealScaler key={meal.id} meal={meal} />
       </div>
-    </div>
+    </>
   );
 }
 
@@ -58,8 +70,7 @@ function MealScaler({ meal }: { meal: Meal }) {
   const profile = useData((s) => s.profile);
   const log = useData((s) => s.foodLog);
   const budget = targetsFor(profile);
-  const eaten = log.filter((e) => e.date === today()).reduce(addMacros, NO_MACROS);
-  const left = budget.kcal - kcalOf(eaten);
+  const left = budget.kcal - sumDay(log.filter((e) => e.date === today())).kcal;
   const after = Math.round(left - kcal);
   const values = { protein: now.protein, kcal };
   const missed = Math.abs(values[by] - target) > (by === 'protein' ? 0.6 : 6);

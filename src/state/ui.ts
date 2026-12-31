@@ -1,6 +1,6 @@
 import { exerciseById } from '../data/exercises';
 import { muscleById } from '../data/muscles';
-import type { Day, EquipmentFilter, LoggedSet, MuscleId } from '../data/types';
+import type { Day, EquipmentFilter, FoodItem, LoggedSet, MuscleId } from '../data/types';
 import { today } from '../lib/dates';
 import { newId } from '../lib/generator';
 import { load, save } from '../lib/storage';
@@ -21,6 +21,10 @@ export type PanelTab = 'warmup' | 'exercises' | 'stretch';
 
 export type PaletteMode = { mode: 'go' } | { mode: 'add'; day: Day } | { mode: 'live' };
 
+export type FoodSheetState =
+  | { kind: 'food'; food: FoodItem; grams?: number; /** Log entry being changed, when there is one. */ entryId?: string }
+  | { kind: 'form'; from?: FoodItem; name?: string };
+
 interface UiState {
   tab: TabId;
   muscle: MuscleId;
@@ -34,13 +38,19 @@ interface UiState {
   mealId: string;
   /** Where a picked exercise goes. */
   palette: PaletteMode | null;
+  /** Meals tab: search any food, or scale a recipe. */
+  mealsView: 'foods' | 'recipes';
+  /** Day that foods are logged to. Null means today. */
+  logDate: string | null;
+  /** Food open in the amount sheet or the custom food form. */
+  sheet: FoodSheetState | null;
   settings: boolean;
   generator: boolean;
 }
 
 export const ui = createStore<UiState>({
   tab: 'atlas', muscle: 'chest', view: 'front', panel: 'exercises', filter: 'full', heatmap: false, skipLegs: false,
-  exerciseId: null, mealId: 'chicken-rice-bowl', palette: null, settings: false, generator: false,
+  exerciseId: null, mealId: 'chicken-rice-bowl', mealsView: 'foods', logDate: null, sheet: null, palette: null, settings: false, generator: false,
 });
 export const useUi = <S,>(selector: (s: UiState) => S) => useStore(ui, selector);
 
@@ -53,7 +63,7 @@ const setHash = (hash: string) => {
 };
 
 export function openTab(tab: TabId) {
-  ui.set({ tab, exerciseId: null });
+  ui.set({ tab, exerciseId: null, logDate: null });
   setHash(tab);
   window.scrollTo({ top: 0 });
 }
@@ -184,7 +194,8 @@ export function finishWorkout(): boolean {
 /** One step back: closes whatever is on top, then returns to the Atlas. False when there is nothing left to close. */
 export function goBack(): boolean {
   const s = ui.get();
-  if (s.palette) ui.set({ palette: null });
+  if (s.sheet) ui.set({ sheet: null });
+  else if (s.palette) ui.set({ palette: null });
   else if (s.settings) ui.set({ settings: false });
   else if (s.generator) ui.set({ generator: false });
   else if (s.tab === 'atlas' && s.exerciseId) closeExercise();

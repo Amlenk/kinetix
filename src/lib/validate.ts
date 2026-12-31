@@ -1,5 +1,5 @@
 import { exerciseById } from '../data/exercises';
-import { DAYS, type FoodLogEntry, type LoggedSet, type PlannedExercise, type Session, type WeekPlan } from '../data/types';
+import { DAYS, type FoodItem, FoodLogEntry, type LoggedSet, type PlannedExercise, type Session, type WeekPlan } from '../data/types';
 import { ACTIVITY, type Profile } from './nutrition';
 
 type Obj = Record<string, unknown>;
@@ -25,5 +25,15 @@ export const isProfile = (v: unknown): v is Profile =>
   ACTIVITY.some((a) => a.factor === v.activity) && isNum(v.goal, -500, 300) && isNum(v.proteinPerKg, 1, 3) && isNum(v.fatPerKg, 0.4, 1.5);
 
 const isEntry = (v: unknown): v is FoodLogEntry =>
-  isObj(v) && isText(v.id) && isDate(v.date) && isText(v.name) && isText(v.detail, 500) && isNum(v.protein, 0, 2000) && isNum(v.carbs, 0, 2000) && isNum(v.fat, 0, 2000);
+  isObj(v) && isText(v.id) && isDate(v.date) && isText(v.name) && isText(v.detail, 500) && isNum(v.protein, 0, 2000) && isNum(v.carbs, 0, 2000) && isNum(v.fat, 0, 2000) &&
+  (v.kcal === undefined || isNum(v.kcal, 0, 20000)) && (v.foodId === undefined || isText(v.foodId)) && (v.grams === undefined || isNum(v.grams, 0, 20000));
+
+const isNutrition = (v: unknown) =>
+  isObj(v) && isNum(v.kcal, 0, 20000) && isNum(v.protein, 0, 2000) && isNum(v.carbs, 0, 2000) && isNum(v.fat, 0, 2000) &&
+  [v.fiber, v.sugar, v.satFat, v.salt].every((n) => n === undefined || isNum(n, 0, 2000));
+const isFood = (v: unknown): v is FoodItem =>
+  isObj(v) && isText(v.id) && isText(v.name) && (v.brand === undefined || isText(v.brand)) && isNutrition(v.per100) && (v.unit === 'g' || v.unit === 'ml') &&
+  (v.source === 'brand' || v.source === 'mine') && (v.noWeight === undefined || typeof v.noWeight === 'boolean') &&
+  Array.isArray(v.servings) && v.servings.every((s) => isObj(s) && isText(s.label) && isNum(s.grams, 0.1, 5000));
+export const isFoods = (v: unknown): v is FoodItem[] => Array.isArray(v) && v.every(isFood);
 export const isFoodLog = (v: unknown): v is FoodLogEntry[] => Array.isArray(v) && v.every(isEntry);

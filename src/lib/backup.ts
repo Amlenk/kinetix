@@ -1,5 +1,5 @@
 import { isSettings, withDefaults, type AppData } from '../state/data';
-import { isFoodLog, isPlan, isProfile, isSessions } from './validate';
+import { isFoodLog, isFoods, isPlan, isProfile, isSessions } from './validate';
 
 const APP = 'kinetix';
 const VERSION = 1;
@@ -26,5 +26,8 @@ export function parseBackup(text: string): ImportResult {
   if (!isSessions(d.sessions)) return { ok: false, reason: 'The workout log in that backup is damaged.' };
   if (!isProfile(d.profile)) return { ok: false, reason: 'The calorie profile in that backup is damaged.' };
   if (!isFoodLog(d.foodLog)) return { ok: false, reason: 'The food log in that backup is damaged.' };
-  return { ok: true, data: { settings: withDefaults(d.settings), plan: d.plan, sessions: d.sessions, profile: d.profile, foodLog: d.foodLog } };
+  // Backups from before food search have no saved foods.
+  const myFoods = d.myFoods ?? [];
+  if (!isFoods(myFoods)) return { ok: false, reason: 'The saved foods in that backup are damaged.' };
+  return { ok: true, data: { settings: withDefaults(d.settings), plan: d.plan, sessions: d.sessions, profile: d.profile, foodLog: d.foodLog, myFoods } };
 }

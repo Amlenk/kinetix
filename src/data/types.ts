@@ -187,9 +187,40 @@ export interface Meal {
   steps: string[];
 }
 
+/** Per 100 g or 100 ml. The last four are shown when the source has them. */
+export interface Nutrition extends Macros {
+  /** From the label or database. It can differ a little from 4, 4 and 9 per gram. */
+  kcal: number;
+  fiber?: number;
+  sugar?: number;
+  satFat?: number;
+  salt?: number;
+}
+export interface Serving {
+  label: string;
+  grams: number;
+}
+export type FoodSource = 'basic' | 'usda' | 'brand' | 'mine';
+export interface FoodItem {
+  id: string;
+  name: string;
+  brand?: string;
+  per100: Nutrition;
+  servings: Serving[];
+  unit: 'g' | 'ml';
+  source: FoodSource;
+  /** The weight is unknown, so only whole servings make sense. One serving is stored as 100 g. */
+  noWeight?: boolean;
+}
+
 export interface FoodLogEntry extends Macros {
   id: string;
   date: string;
   name: string;
   detail: string;
+  /** Calories from the label. Older entries, recipes and some quick adds have macros only. */
+  kcal?: number;
+  /** Set for searchable foods, so the amount can be changed later. */
+  foodId?: string;
+  grams?: number;
 }

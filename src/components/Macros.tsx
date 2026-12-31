@@ -1,5 +1,5 @@
 import type { Macros } from '../data/types';
-import { kcalOf } from '../lib/nutrition';
+import { kcalOf, type DayTotal } from '../lib/nutrition';
 
 export const MACROS = [
   { key: 'protein', name: 'Protein', color: 'var(--color-protein)', kcal: 4 },
@@ -26,9 +26,9 @@ export function MacroBar({ macros }: { macros: Macros }) {
 }
 
 /** Eaten against target. Going over is shown in words as well as color. */
-export function BudgetBars({ eaten, target }: { eaten: Macros; target: Macros & { kcal: number } }) {
+export function BudgetBars({ eaten, target }: { eaten: DayTotal; target: Macros & { kcal: number } }) {
   const rows = [
-    { name: 'Calories', eaten: kcalOf(eaten), target: target.kcal, color: 'var(--color-ink)', unit: 'kcal' },
+    { name: 'Calories', eaten: eaten.kcal, target: target.kcal, color: 'var(--color-ink)', unit: 'kcal' },
     ...MACROS.map((m) => ({ name: m.name, eaten: eaten[m.key], target: target[m.key], color: m.color as string, unit: 'g' })),
   ];
   return (

@@ -2,11 +2,12 @@ import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { BudgetBars, MacroBar } from '../components/Macros';
 import { Chevron, CloseIcon, NumberField, PageTitle, Segmented, Slider } from '../components/ui';
 import type { FoodLogEntry } from '../data/types';
+import { findFood, foodFromEntry, loadUsda } from '../lib/foods';
 import { addDays, formatDate, today } from '../lib/dates';
-import { ACTIVITY, addMacros, kcalOf, NO_MACROS, targetsFor } from '../lib/nutrition';
+import { ACTIVITY, entryKcal, kcalOf, sumDay, targetsFor } from '../lib/nutrition';
 import { clamp, cmToFeet, feetToCm, formatWeight, fromUnit, round, toUnit } from '../lib/units';
 import { data, logFood, removeFood, setProfile, useData, useUnit } from '../state/data';
-import { openTab, toast } from '../state/ui';
+import { openTab, toast, ui } from '../state/ui';
 
 const goalName = (g: number) => (g <= -350 ? 'Cut' : g < -25 ? 'Slow cut' : g <= 25 ? 'Maintain' : g < 200 ? 'Slow gain' : 'Lean bulk');
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
@@ -77,9 +78,18 @@ function DayLog({ target }: { target: ReturnType<typeof targetsFor> }) {
   const log = useData((s) => s.foodLog);
   const [date, setDate] = useState(today());
   const entries = log.filter((e) => e.date === date);
-  const eaten = entries.reduce<Pick<FoodLogEntry, 'protein' | 'carbs' | 'fat'>>(addMacros, NO_MACROS);
+  const eaten = sumDay(entries);
   const isToday = date === today();
   const [adding, setAdding] = useState(false);
+  const change = async (e: FoodLogEntry) => {
+    await loadUsda();
+    const food = findFood(e.foodId!, data.get().myFoods) ?? foodFromEntry(e);
+    if (food) ui.set({ sheet: { kind: 'food', food, grams: e.grams, entryId: e.id } });
+  };
+  const search = () => {
+    openTab('meals');
+    ui.set({ mealsView: 'foods', logDate: isToday ? null : date });
+  };
   const arrow = 'grid size-10 place-items-center rounded-full hover:bg-raised disabled:opacity-30';
   return (
     <section className="panel p-5 md:p-7" aria-label="Food log">
@@ -92,14 +102,16 @@ function DayLog({ target }: { target: ReturnType<typeof targetsFor> }) {
         <ul className="mt-5">
           {entries.map((e) => (
             <li key={e.id} className="flex items-center gap-3 border-t border-line py-2">
-              <span className="min-w-0 flex-1"><span className="block truncate font-medium">{e.name}</span><span className="num block truncate text-sm text-muted">{e.detail}</span></span>
-              <span className="num text-sm">{Math.round(kcalOf(e))}</span>
+              {e.foodId && e.grams ? (
+                <button type="button" aria-label={`Change ${e.name}, ${e.detail}`} className="group min-w-0 flex-1 text-left" onClick={() => void change(e)}><span className="block truncate font-medium underline decoration-edge underline-offset-4 group-hover:decoration-ink">{e.name}</span><span className="num block truncate text-sm text-muted">{e.detail}</span></button>
+              ) : <span className="min-w-0 flex-1"><span className="block truncate font-medium">{e.name}</span><span className="num block truncate text-sm text-muted">{e.detail}</span></span>}
+              <span className="num text-sm">{Math.round(entryKcal(e))}</span>
               <button type="button" aria-label={`Remove ${e.name}`} onClick={() => { const before = data.get().foodLog; removeFood(e.id); toast(`${e.name} removed`, () => data.set({ foodLog: before })); }} className="grid size-10 place-items-center rounded-full text-muted hover:bg-raised hover:text-ink"><CloseIcon /></button>
             </li>
           ))}
         </ul>
       ) : <p className="mt-5 border-t border-line pt-4 text-muted">Nothing logged {isToday ? 'yet today' : 'on this day'}.</p>}
-      <div className="mt-4 flex flex-wrap gap-2"><button type="button" className="pill pill-white" onClick={() => openTab('meals')}>Add a meal</button><button type="button" className="pill pill-line" aria-expanded={adding} onClick={() => setAdding(!adding)}>Quick add</button></div>
+      <div className="mt-4 flex flex-wrap gap-2"><button type="button" className="pill pill-white" onClick={search}>Add food</button><button type="button" className="pill pill-line" aria-expanded={adding} onClick={() => setAdding(!adding)}>Quick add</button></div>
       {adding && <QuickAdd date={date} onDone={() => setAdding(false)} />}
     </section>
   );
@@ -107,23 +119,26 @@ function DayLog({ target }: { target: ReturnType<typeof targetsFor> }) {
 
 function QuickAdd({ date, onDone }: { date: string; onDone: () => void }) {
   const [name, setName] = useState('');
-  const [m, setM] = useState({ protein: '', carbs: '', fat: '' });
+  const [m, setM] = useState({ kcal: '', protein: '', carbs: '', fat: '' });
   const [error, setError] = useState('');
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const macros = { protein: Number(m.protein), carbs: Number(m.carbs), fat: Number(m.fat) };
-    if (Object.values(macros).some((n) => !Number.isFinite(n) || n > 2000) || kcalOf(macros) <= 0) return setError('Enter at least one macro in grams.');
+    const kcal = m.kcal === '' ? kcalOf(macros) : Number(m.kcal);
+    if ([kcal, ...Object.values(macros)].some((n) => !Number.isFinite(n))) return setError('One of those numbers does not look right.');
+    if (kcal > 10000 || Object.values(macros).some((n) => n > 2000)) return setError('That is more than one entry can hold.');
+    if (kcal <= 0) return setError('Enter the calories, or at least one macro.');
     const label = name.trim() || 'Quick add';
-    logFood({ name: label, detail: `${macros.protein} P, ${macros.carbs} C, ${macros.fat} F`, ...macros }, date);
+    logFood({ name: label, detail: kcalOf(macros) ? `${macros.protein} P, ${macros.carbs} C, ${macros.fat} F` : 'Calories only', ...macros, kcal }, date);
     toast(`${label} logged`);
     onDone();
   };
   return (
-    <form onSubmit={submit} noValidate className="rise mt-4 grid grid-cols-3 gap-3">
-      <label className="col-span-3 text-sm font-medium">Name<input id="quick-name" className="field mt-1.5 block w-full px-3 font-normal placeholder:text-muted" placeholder="Two samosas" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></label>
-      {(['protein', 'carbs', 'fat'] as const).map((k) => <label key={k} className="text-sm font-medium capitalize">{k}, g<input id={`quick-${k}`} inputMode="decimal" className="field num mt-1.5 block w-full px-2 text-center" value={m[k]} onChange={(e) => { setError(''); setM({ ...m, [k]: e.target.value.replace(',', '.').replace(/[^\d.]/g, '') }); }} /></label>)}
-      <p role="alert" className="col-span-2 self-center text-sm text-coral-text">{error}</p>
-      <button type="submit" className="pill pill-white">Log it</button>
+    <form onSubmit={submit} noValidate className="rise mt-4 grid grid-cols-4 gap-2 sm:gap-3">
+      <label className="col-span-4 text-sm font-medium">Name<input id="quick-name" className="field mt-1.5 block w-full px-3 font-normal placeholder:text-muted" placeholder="Two samosas" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></label>
+      {(['kcal', 'protein', 'carbs', 'fat'] as const).map((k) => <label key={k} className={`text-sm font-medium ${k === 'kcal' ? '' : 'capitalize'}`}>{k === 'kcal' ? 'kcal' : `${k}, g`}<input id={`quick-${k}`} inputMode="decimal" className="field num mt-1.5 block w-full px-2 text-center" value={m[k]} onChange={(e) => { setError(''); setM({ ...m, [k]: e.target.value.replace(',', '.').replace(/[^\d.]/g, '') }); }} /></label>)}
+      <p role="alert" className="col-span-3 self-center text-sm text-coral-text">{error}</p>
+      <button type="submit" className="pill pill-white px-2">Log it</button>
     </form>
   );
 }

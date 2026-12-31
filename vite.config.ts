@@ -36,5 +36,6 @@ function offline(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [react(), tailwindcss(), offline()],
-  build: { target: 'es2022' },
+  // The USDA food list is one big file on purpose. It loads only when food search opens.
+  build: { target: 'es2022', chunkSizeWarningLimit: 700 },
 });

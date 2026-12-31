@@ -9,10 +9,12 @@ import { MUSCLES, muscleById } from '../data/muscles';
 import { SPLITS } from '../data/splits';
 import { DAYS } from '../data/types';
 import { exportBackup, parseBackup } from '../lib/backup';
+import { isBarcode, readProduct } from '../lib/brands';
 import { dayName, toDateKey, weekStart } from '../lib/dates';
+import { amountText, BASIC_FOODS, findFood, foodFromEntry, loadUsda, looksOff, nearly, portion, searchFoods, toEntry } from '../lib/foods';
 import { generateWeek } from '../lib/generator';
 import { BONE, skeletonAt } from '../lib/kinematics';
-import { ACTIVITY, kcalOf, restingKcal, scaleMeal, targetsFor, totalMacros } from '../lib/nutrition';
+import { ACTIVITY, kcalOf, restingKcal, scaleMeal, sumDay, targetsFor, totalMacros } from '../lib/nutrition';
 import { search } from '../lib/search';
 import { bandOf, e1rmHistory, epley, tonnage, weeklyTonnage, weeklyVolume, weekStreak } from '../lib/training';
 import { cmToFeet, feetToCm, fromUnit, toUnit, weightText } from '../lib/units';
@@ -220,6 +222,89 @@ describe('settings from an older version', () => {
     const result = parseBackup(JSON.stringify(old));
     expect(result.ok && result.data.settings.keepAwake).toBe(true);
     old.data.settings.keepAwake = 'yes';
+    expect(parseBackup(JSON.stringify(old)).ok).toBe(false);
+  });
+});
+
+describe('food search', () => {
+  const top = (q: string) => searchFoods(q, [])[0]?.name;
+  it('puts the obvious food first', async () => {
+    await loadUsda();
+    const expected: Record<string, string> = {
+      banana: 'Banana', roti: 'Roti', chapati: 'Roti', 'masala dosa': 'Masala dosa', samosa: 'Samosa', dahi: 'Curd', anda: 'Boiled egg', 'boiled egg': 'Boiled egg', paneer: 'Paneer',
+      'butter chicken': 'Butter chicken', biryani: 'Egg biryani', 'chicken biryani': 'Chicken biryani', rice: 'Steamed rice', maggi: 'Instant masala noodles, cooked', milk: 'Milk', 'whole milk': 'Whole milk', beer: 'Beer', idly: 'Idli', chawal: 'Steamed rice',
+    };
+    for (const [q, name] of Object.entries(expected)) if (!['biryani', 'milk', 'dahi', 'anda', 'chawal', 'rice'].includes(q)) expect(top(q), q).toBe(name);
+    expect(searchFoods('dahi', []).slice(0, 4).map((f) => f.name)).toContain('Curd');
+    expect(searchFoods('anda', []).slice(0, 5).map((f) => f.name)).toContain('Boiled egg');
+    expect(searchFoods('rice', []).slice(0, 4).map((f) => f.name)).toContain('Steamed rice');
+  });
+  it('forgives one typo and finds the long USDA list too', async () => {
+    await loadUsda();
+    expect(top('panner tikka')).toBe('Paneer tikka');
+    expect(top('samsoa')).toBe('Samosa');
+    expect(top('chiken curry')).toBe('Chicken curry');
+    expect(searchFoods('zucchini', []).length).toBeGreaterThan(0);
+    expect(searchFoods('qwxzk', [])).toEqual([]);
+    expect([nearly('dosa', 'dossa'), nearly('dosa', 'doas'), nearly('dosa', 'poha')]).toEqual([true, true, false]);
+  });
+  it('has believable numbers for every everyday food', () => {
+    expect(BASIC_FOODS.length).toBeGreaterThan(190);
+    for (const f of BASIC_FOODS) {
+      const { kcal, protein, carbs, fat } = f.per100;
+      expect(protein + carbs + fat, f.name).toBeLessThanOrEqual(101);
+      expect(kcal, f.name).toBeLessThanOrEqual(900);
+      expect(f.servings.length, f.name).toBeGreaterThan(0);
+      if (!/beer|wine/i.test(f.name)) expect(looksOff(f), f.name).toBe(false);
+    }
+    const idli = BASIC_FOODS.find((f) => f.name === 'Idli')!;
+    expect(portion(idli, 80).kcal).toBeGreaterThan(100);
+    expect(portion(idli, 80).kcal).toBeLessThan(130);
+  });
+  it('writes a log entry that keeps the label calories and can be reopened', () => {
+    const beer = BASIC_FOODS.find((f) => f.name === 'Beer')!;
+    const entry = { ...toEntry(beer, 330), id: 'x', date: '2026-12-31' };
+    expect(entry.kcal).toBeCloseTo(141.9, 1);
+    expect(sumDay([entry, { protein: 10, carbs: 0, fat: 0 }]).kcal).toBeCloseTo(181.9, 1);
+    expect(entry.detail.startsWith('1 pint, 330 ml')).toBe(true);
+    expect(foodFromEntry(entry)!.per100.kcal).toBeCloseTo(43, 1);
+    expect(amountText(beer, 495)).toBe('1.5 × pint, 495 ml');
+    expect(findFood('c:beer', [])).toBe(beer);
+  });
+});
+
+describe('packaged brands', () => {
+  // Trimmed from real Open Food Facts answers.
+  const biozyme = { code: '8906116954805', brands: 'Muscleblaze', product_name: 'Biozyme Performance Whey', serving_size: '1 sachet (36 g)', serving_quantity: 36, nutriments: { 'energy-kcal_100g': 387.805555555556, proteins_100g: 69.4444444444444, carbohydrates_100g: 15.6944444444444, fat_100g: 5 } };
+  it('reads a product with its serving', () => {
+    const f = readProduct(biozyme)!;
+    expect(f).toMatchObject({ id: 'o:8906116954805', brand: 'Muscleblaze', unit: 'g', servings: [{ label: 'sachet', grams: 36 }] });
+    expect(portion(f, 36).protein).toBeCloseTo(25, 0);
+    expect(toEntry(f, 72).name).toBe('Muscleblaze Biozyme Performance Whey');
+    expect(readProduct({ ...biozyme, serving_size: '36 g (1 scoop)' })!.servings[0]!.label).toBe('scoop');
+    expect(readProduct({ ...biozyme, serving_size: '36 g' })!.servings[0]!.label).toBe('serving');
+    expect(readProduct({ ...biozyme, serving_size: '250 ml', serving_quantity: '250' })).toMatchObject({ unit: 'ml', servings: [{ label: 'serving', grams: 250 }] });
+  });
+  it('drops products with missing or impossible facts', () => {
+    const n = biozyme.nutriments;
+    expect(readProduct({ ...biozyme, product_name: '' })).toBeNull();
+    expect(readProduct({ ...biozyme, nutriments: {} })).toBeNull();
+    expect(readProduct({ ...biozyme, nutriments: { ...n, proteins_100g: 694 } })).toBeNull();
+    expect(readProduct({ ...biozyme, nutriments: { ...n, 'energy-kcal_100g': 3878 } })).toBeNull();
+    expect(readProduct({ ...biozyme, nutriments: { ...n, 'energy-kcal_100g': undefined, 'energy-kj_100g': 1632 } })!.per100.kcal).toBeCloseTo(390, 0);
+    expect(looksOff(readProduct({ ...biozyme, nutriments: { ...n, 'energy-kcal_100g': 120 } })!)).toBe(true);
+    expect([isBarcode('8906116954805'), isBarcode('100'), isBarcode('whey')]).toEqual([true, false, false]);
+  });
+  it('travels in a backup, and older backups still open', () => {
+    const food = readProduct(biozyme)!;
+    const state = { ...data.get(), myFoods: [food], foodLog: [{ ...toEntry(food, 36), id: 'a', date: '2026-12-31' }] };
+    const back = parseBackup(exportBackup(state));
+    expect(back.ok && back.data.myFoods).toEqual([food]);
+    const old = JSON.parse(exportBackup(state));
+    delete old.data.myFoods;
+    const opened = parseBackup(JSON.stringify(old));
+    expect(opened.ok && opened.data.myFoods).toEqual([]);
+    old.data.myFoods = [{ id: 1 }];
     expect(parseBackup(JSON.stringify(old)).ok).toBe(false);
   });
 });

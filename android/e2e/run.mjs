@@ -90,7 +90,9 @@ try {
     check('starts on the Atlas', (await page.locator('h1').first().innerText()).startsWith('Chest'));
     check('fonts load', (await page.evaluate(async () => { await document.fonts.ready; return [...document.fonts].filter((f) => f.status === 'loaded').length; })) >= 2);
     check('no sideways scroll', (await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0);
-    check('no internet permission', !adb('shell', 'dumpsys', 'package', PKG).includes('android.permission.INTERNET'));
+    const permissions = [...new Set(adb('shell', 'dumpsys', 'package', PKG).match(/android\.permission\.[A-Z_]+/g) ?? [])];
+    check('asks for internet and nothing else', permissions.join() === 'android.permission.INTERNET', permissions.join());
+    check('other addresses are refused', await page.evaluate(() => fetch('https://example.com/').then((r) => r.status === 404, () => true)));
 
     await btn('Back').click(); await page.locator('[data-muscle="glutes"] path').first().click();
     check('tapping a muscle selects it', (await page.locator('h1').first().innerText()).startsWith('Glutes'));
@@ -142,6 +144,23 @@ try {
     await b2('Import JSON').click(); await wait(4000); await shot('open-dialog');
     await tapText(/^kinetix-backup/); await wait(3000);
     check('import restores the file', (await sessions()) === 1);
+
+    // Food search: built-in list, then the live brand database.
+    await again.getByRole('link', { name: 'Meals' }).click();
+    const box = again.getByLabel('Search foods', { exact: true });
+    await box.fill('masala dosa'); await wait(1500);
+    check('built-in foods are found', (await again.locator('section[aria-label="Foods"] li').first().innerText()).startsWith('Masala dosa'));
+    await again.getByRole('button', { name: /^Log 1 dosa/ }).click(); await wait(300);
+    await box.fill('muscleblaze whey'); await again.getByRole('button', { name: /^Search packaged brands/ }).click();
+    const brands = again.locator('section[aria-label="Packaged brands"]');
+    await brands.locator('li').first().waitFor({ timeout: 20000 }).catch(() => {});
+    const found = await brands.locator('li').count();
+    check('live brand search works', found > 0, `${found} products; ${(await brands.innerText()).split('\n').slice(0, 3).join(' / ')}`);
+    await shot('brands');
+    if (found) { await brands.locator('li button').first().click(); await wait(800); await shot('food-sheet'); back(); await wait(700); }
+    check('back closes the food sheet', (await again.locator('dialog[open]').count()) === 0 && focused());
+    check('food is logged with its calories', (await again.evaluate(() => JSON.parse(localStorage.getItem('kinetix:foodLog')).at(-1).kcal)) > 200);
+    await again.getByRole('button', { name: 'Clear search' }).click();
 
     for (const tab of ['Calories', 'Meals']) { await again.getByRole('link', { name: tab }).click(); await wait(500); await shot(tab.toLowerCase()); }
     back(); await wait(700);
