@@ -28,7 +28,7 @@ export function Workout({ workout }: { workout: LiveWorkout }) {
     if (!finishWorkout()) return setMessage('Tick at least one set before you finish, or discard the workout.');
     skipRest();
     openTab('progress');
-    toast(`Saved. ${done} sets logged`);
+    toast(`Saved. ${done} ${done === 1 ? 'set' : 'sets'} logged`);
   };
 
   return (

@@ -14,15 +14,33 @@ device.setDefaultTimeout(30000);
 const sdk = adb('shell', 'getprop', 'ro.build.version.sdk').trim();
 let n = 0;
 const shot = (name) => device.screenshot({ path: `shots/${sdk}-${String(++n).padStart(2, '0')}-${name}.png` });
-const log = [`SDK ${sdk}`, adb('shell', 'dumpsys', 'webviewupdate').split('\n').find((l) => l.includes('Current WebView')) ?? ''];
+const log = [`SDK ${sdk}`, adb('shell', 'dumpsys', 'webviewupdate').split('\n').find((l) => l.includes('Current WebView package')) ?? ''];
 let failed = 0;
 const check = (name, ok, detail = '') => {
   if (!ok) failed++;
   log.push(`${ok ? 'PASS' : 'FAIL'} ${name}${detail === '' ? '' : `: ${detail}`}`);
   console.log(log.at(-1));
 };
-const awake = () => /mHoldScreenWindow=Window\{[^}]*app\.kinetix/.test(adb('shell', 'dumpsys', 'window')) || /KEEP_SCREEN_ON/.test(adb('shell', 'dumpsys', 'window', 'windows').split(PKG).slice(1, 4).join(''));
+const awake = () => /SCREEN_BRIGHT_WAKE_LOCK\s+'WindowManager/.test(adb('shell', 'dumpsys', 'power'));
 const focused = () => /mCurrentFocus=.*app\.kinetix/.test(adb('shell', 'dumpsys', 'window'));
+/** Finds text on the real screen, system dialogs included, and returns its center. */
+const find = (pattern) => {
+  adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml');
+  for (const node of adb('shell', 'cat', '/sdcard/ui.xml').matchAll(/<node [^>]*>/g)) {
+    const text = / text="([^"]*)"/.exec(node[0])?.[1] ?? '';
+    const b = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node[0]);
+    if (b && pattern.test(text)) return [(+b[1] + +b[3]) / 2, (+b[2] + +b[4]) / 2];
+  }
+  return null;
+};
+const tapText = async (pattern) => {
+  for (let i = 0; i < 8; i++) {
+    const at = find(pattern);
+    if (at) return adb('shell', 'input', 'tap', ...at.map((v) => String(Math.round(v))));
+    await wait(1000);
+  }
+  throw new Error(`Nothing on screen matches ${pattern}`);
+};
 const back = () => adb('shell', 'input', 'keyevent', '4');
 const start = () => adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`);
 
@@ -32,7 +50,7 @@ try {
   await wait(6000);
   await shot('launch');
   if (expected === 'notice') {
-    const seen = await device.info({ text: 'One update needed' }).then(() => true, () => false);
+    const seen = find(/^One update needed$/) !== null;
     check('old WebView shows the update notice', seen);
   } else {
     const page = await (await device.webView({ pkg: PKG })).page();
@@ -88,7 +106,7 @@ try {
     // Backup through Android's own file screens.
     await b2('Settings and backup').click(); await wait(600); await shot('settings');
     await b2('Export JSON').click(); await wait(4000); await shot('save-dialog');
-    await device.tap({ text: /^save$/i }); await wait(2500);
+    await tapText(/^save$/i); await wait(2500);
     const files = adb('shell', 'find', '/sdcard/Download', '/sdcard/Documents', '-name', 'kinetix-backup*').trim();
     const text = files ? adb('shell', 'cat', files.split('\n')[0].trim()) : '';
     check('export writes a real file', text.includes('"app": "kinetix"'), `${files} ${text.length} bytes`);
@@ -96,7 +114,7 @@ try {
     check('erase works', (await sessions()) === 0);
     await b2('Settings and backup').click(); await wait(600);
     await b2('Import JSON').click(); await wait(4000); await shot('open-dialog');
-    await device.tap({ text: /^kinetix-backup.*/ }); await wait(3000);
+    await tapText(/^kinetix-backup/); await wait(3000);
     check('import restores the file', (await sessions()) === 1);
 
     for (const tab of ['Calories', 'Meals']) { await again.getByRole('link', { name: tab }).click(); await wait(500); await shot(tab.toLowerCase()); }
@@ -114,6 +132,15 @@ try {
     adb('shell', 'settings', 'put', 'system', 'font_scale', '1.0');
     check('no page errors', errors.length === 0, errors.join(' | '));
   }
+  // The release build is what people get, so make sure that one opens too.
+  adb('uninstall', PKG);
+  adb('install', '../../out/app-release-test.apk');
+  start();
+  let ready = 0;
+  const pattern = expected === 'notice' ? /^One update needed$/ : /^Build my week$/;
+  for (const t0 = Date.now(); !ready && Date.now() - t0 < 40000; ) { if (find(pattern)) ready = Date.now() - t0; else await wait(500); }
+  await shot('release');
+  check('release build opens', ready > 0, `${ready} ms, slowed by this check`);
   check('no crashes', !adb('logcat', '-d', '-b', 'crash').includes(PKG));
 } catch (e) {
   failed++;
