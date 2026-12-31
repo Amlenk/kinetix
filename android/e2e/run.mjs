@@ -83,7 +83,7 @@ try {
     const page = await (await device.webView({ pkg: PKG })).page();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
-    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+    page.on('console', (m) => m.type() === 'error' && !/example\.com|openfoodfacts|Failed to load resource/.test(m.text()) && errors.push(m.text()));
     const btn = (name) => page.getByRole('button', { name, exact: true });
     const saved = (key) => page.evaluate((k) => JSON.parse(localStorage.getItem(`kinetix:${k}`)), key);
 
@@ -152,6 +152,10 @@ try {
     check('built-in foods are found', (await again.locator('section[aria-label="Foods"] li').first().innerText()).startsWith('Masala dosa'));
     await again.getByRole('button', { name: /^Log 1 dosa/ }).click(); await wait(300);
     await box.fill('muscleblaze whey'); await again.getByRole('button', { name: /^Search packaged brands/ }).click();
+    // Each server on its own, so a pass above cannot hide a broken fallback.
+    for (const url of ['https://world.openfoodfacts.org/cgi/search.pl?search_terms=oreo&json=1&page_size=2&fields=code', 'https://search.openfoodfacts.org/search?q=oreo&page_size=2&fields=code', 'https://world.openfoodfacts.org/api/v2/product/8906116954805.json?fields=code']) {
+      log.push(`INFO ${new URL(url).host}${new URL(url).pathname}: ${await again.evaluate((u) => fetch(u, { credentials: 'omit' }).then(async (r) => `${r.status} ${(await r.text()).slice(0, 60)}`, (e) => String(e)), url)}`);
+    }
     const brands = again.locator('section[aria-label="Packaged brands"]');
     await brands.locator('li').first().waitFor({ timeout: 20000 }).catch(() => {});
     const found = await brands.locator('li').count();

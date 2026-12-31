@@ -91,7 +91,7 @@ export function FoodSearch() {
 
         {typed ? (
           <>
-            <section className="mt-3" aria-label="Packaged brands" aria-live="polite">
+            <div className="mt-3" aria-live="polite">
               {!current && (
                 <button type="button" className="pill pill-line w-full whitespace-normal py-2 sm:w-auto" disabled={typed.length < 2} onClick={() => void findBrands()}>{isBarcode(typed) ? 'Look up this barcode' : `Search packaged brands for “${typed}”`}</button>
               )}
@@ -99,9 +99,9 @@ export function FoodSearch() {
               {result?.ok && result.foods.length > 0 && <Rows label="Packaged brands" foods={result.foods.map((food) => ({ food }))} />}
               {result?.ok && !result.foods.length && <p className="text-muted">No packaged product with full nutrition facts matches. Add it from the label instead: tap “Add your own”.</p>}
               {result && !result.ok && (
-                <p className="flex flex-wrap items-center gap-3 text-amber">{result.reason === 'offline' ? 'Brand search needs an internet connection.' : 'The brand database is busy right now.'}<button type="button" className="pill pill-line" onClick={() => void findBrands()}>Try again</button></p>
+                <p className="flex flex-wrap items-center gap-3 text-amber">{result.reason === 'offline' ? 'Brand search needs an internet connection.' : 'The brand database is not answering right now.'}<button type="button" className="pill pill-line" onClick={() => void findBrands()}>Try again</button></p>
               )}
-            </section>
+            </div>
             {hits.length > 0 && <Rows label="Foods" foods={hits.map((food) => ({ food }))} />}
             {!hits.length && !isBarcode(typed) && <p className="mt-5 text-muted">{ready ? <>Nothing in the built-in list matches “{typed}”. Try the brand search, or add it yourself.</> : 'Loading the full list.'}</p>}
           </>

@@ -38,14 +38,17 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 
 /** Shows the built site from the app's own files, and lends it the few things a page cannot do alone. */
 public class MainActivity extends Activity {
     /** Reserved by Google for in-app content. It never leaves the phone. Changing it would orphan everyone's saved data. */
     private static final String HOST = "appassets.androidplatform.net";
-    /** The only outside address the page may reach. It gets the words typed into the brand search and nothing else. */
-    private static final String FOOD_HOST = "world.openfoodfacts.org";
+    /** The only outside addresses the page may reach. They get the words typed into the brand search and nothing else. */
+    private static final Set<String> FOOD_HOSTS = new HashSet<>(Arrays.asList("world.openfoodfacts.org", "search.openfoodfacts.org"));
     private static final String HOME = "https://" + HOST + "/index.html";
     /** The styles need features that arrived in Chromium 111. */
     private static final int OLDEST_WEBVIEW = 111;
@@ -244,7 +247,7 @@ public class MainActivity extends Activity {
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             Uri url = request.getUrl();
             String path = url.getPath();
-            if (FOOD_HOST.equals(url.getHost()) && "https".equals(url.getScheme())) return null;
+            if (FOOD_HOSTS.contains(url.getHost()) && "https".equals(url.getScheme())) return null;
             if (HOST.equals(url.getHost()) && path != null && path.length() > 1) {
                 try {
                     InputStream file = getAssets().open(path.substring(1));
@@ -275,7 +278,7 @@ public class MainActivity extends Activity {
             Uri url = request.getUrl();
             if (HOST.equals(url.getHost())) return false;
             // The credit link opens in the browser, never inside the app.
-            if (FOOD_HOST.equals(url.getHost()) && request.hasGesture()) {
+            if (FOOD_HOSTS.contains(url.getHost()) && request.hasGesture()) {
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, url));
                 } catch (ActivityNotFoundException e) {

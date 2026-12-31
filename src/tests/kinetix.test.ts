@@ -285,6 +285,11 @@ describe('packaged brands', () => {
     expect(readProduct({ ...biozyme, serving_size: '36 g' })!.servings[0]!.label).toBe('serving');
     expect(readProduct({ ...biozyme, serving_size: '250 ml', serving_quantity: '250' })).toMatchObject({ unit: 'ml', servings: [{ label: 'serving', grams: 250 }] });
   });
+  it('reads the second search server too', () => {
+    const hit = { code: '8906116956571', brands: ['xx:muscleblaze'], product_name: 'Muscleblaze Biozyme Whey', serving_size: '38.5 g', nutriments: { 'energy-kcal_100g': 387, proteins_100g: 64.9, carbohydrates_100g: 19, fat_100g: 5.66 } };
+    expect(readProduct(hit)).toMatchObject({ brand: 'Muscleblaze', servings: [{ label: 'serving', grams: 38.5 }] });
+    expect(toEntry(readProduct(hit)!, 38.5).name).toBe('Muscleblaze Biozyme Whey');
+  });
   it('drops products with missing or impossible facts', () => {
     const n = biozyme.nutriments;
     expect(readProduct({ ...biozyme, product_name: '' })).toBeNull();

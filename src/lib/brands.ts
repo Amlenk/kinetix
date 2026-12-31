@@ -4,6 +4,7 @@ import { round } from './units';
 
 /** Open Food Facts: packaged products entered by volunteers, free to use under the ODbL. */
 const API = 'https://world.openfoodfacts.org';
+const SEARCH = 'https://search.openfoodfacts.org';
 const FIELDS = 'code,product_name,product_name_en,brands,quantity,serving_size,serving_quantity,nutriments';
 
 interface Product {
@@ -25,6 +26,8 @@ const number = (v: unknown) => {
 /** Volunteers make typing mistakes, so anything impossible is dropped rather than shown. */
 export function readProduct(p: Product): FoodItem | null {
   const code = text(p.code, 32);
+  // The main server sends "MuscleBlaze, MB". The second one sends ["xx:muscleblaze"].
+  const brand = text(Array.isArray(p.brands) ? p.brands[0] : p.brands, 60).split(',')[0]!.replace(/^[a-z]{2}:/, '').replace(/^[a-z]/, (c) => c.toUpperCase()).trim();
   const name = text(p.product_name, 90) || text(p.product_name_en, 90);
   const n = p.nutriments ?? {};
   const protein = number(n.proteins_100g);
@@ -47,7 +50,7 @@ export function readProduct(p: Product): FoodItem | null {
   return {
     id: `o:${code}`,
     name,
-    ...(text(p.brands, 60) && { brand: text(p.brands, 60).split(',')[0]!.trim() }),
+    ...(brand && { brand }),
     per100,
     servings: grams && grams >= 1 && grams <= 1500 ? [{ label: /[a-z]/.test(label) ? label.slice(0, 30) : 'serving', grams: round(grams, 1) }] : [],
     unit,
@@ -59,28 +62,52 @@ export type BrandResult = { ok: true; foods: FoodItem[] } | { ok: false; reason:
 const cache = new Map<string, FoodItem[]>();
 export const isBarcode = (q: string) => /^\d{8,14}$/.test(q.replace(/\s/g, ''));
 
-/** Runs only when someone asks for it: the service allows about ten searches a minute. */
+interface Answer {
+  products?: Product[];
+  hits?: Product[];
+  product?: Product;
+}
+/** The parsed answer, or why there is none. */
+async function ask(url: string): Promise<Answer | 'offline' | 'busy'> {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(12000), credentials: 'omit', referrerPolicy: 'no-referrer' });
+    if (!response.ok && response.status !== 404) return 'busy';
+    return (await response.json()) as Answer;
+  } catch (e) {
+    // An overloaded server can also answer with a web page instead of data.
+    if (e instanceof SyntaxError || (e instanceof DOMException && e.name === 'TimeoutError')) return 'busy';
+    return navigator.onLine ? 'busy' : 'offline';
+  }
+}
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/**
+ * Runs only when someone asks for it: the service allows about ten searches a minute.
+ * The main search is the most complete but is sometimes overloaded, so a second server and one retry back it up.
+ */
 export async function searchBrands(query: string): Promise<BrandResult> {
   const q = query.trim().toLowerCase();
   const known = cache.get(q);
   if (known) return { ok: true, foods: known };
   const code = isBarcode(q) ? q.replace(/\s/g, '') : null;
-  const url = code
+  const main = code
     ? `${API}/api/v2/product/${code}.json?fields=${FIELDS}&app_name=KINETIX`
     : `${API}/cgi/search.pl?${new URLSearchParams({ search_terms: q, search_simple: '1', action: 'process', json: '1', page_size: '40', fields: FIELDS, app_name: 'KINETIX' })}`;
-  try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(15000), credentials: 'omit', referrerPolicy: 'no-referrer' });
-    if (!response.ok && response.status !== 404) return { ok: false, reason: 'busy' };
-    const body = (await response.json()) as { products?: Product[]; product?: Product };
-    const seen = new Set<string>();
-    const foods = (code ? (body.product ? [body.product] : []) : (body.products ?? [])).map(readProduct).filter((f): f is FoodItem => {
-      if (!f) return false;
-      const key = `${f.brand} ${f.name} ${f.per100.kcal} ${f.per100.protein}`.toLowerCase();
-      return !seen.has(key) && Boolean(seen.add(key));
-    });
-    cache.set(q, foods);
-    return { ok: true, foods };
-  } catch (e) {
-    return { ok: false, reason: e instanceof SyntaxError || (e instanceof DOMException && e.name === 'TimeoutError') ? 'busy' : 'offline' };
+  const tries = code ? [main, main] : [main, `${SEARCH}/search?${new URLSearchParams({ q, page_size: '40', fields: FIELDS })}`, main];
+  let answer: Answer | 'offline' | 'busy' = 'busy';
+  for (const [i, url] of tries.entries()) {
+    if (i > 0) await pause(i * 600);
+    answer = await ask(url);
+    if (answer === 'offline') return { ok: false, reason: 'offline' };
+    if (answer !== 'busy') break;
   }
+  if (typeof answer === 'string') return { ok: false, reason: 'busy' };
+  const seen = new Set<string>();
+  const foods = (answer.product ? [answer.product] : (answer.products ?? answer.hits ?? [])).map(readProduct).filter((f): f is FoodItem => {
+    if (!f) return false;
+    const key = `${f.brand} ${f.name} ${f.per100.kcal} ${f.per100.protein}`.toLowerCase();
+    return !seen.has(key) && Boolean(seen.add(key));
+  });
+  cache.set(q, foods);
+  return { ok: true, foods };
 }
