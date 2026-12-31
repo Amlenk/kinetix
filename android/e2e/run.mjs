@@ -33,7 +33,11 @@ const awake = () => {
 const focused = () => /mCurrentFocus=.*app\.kinetix/.test(adb('shell', 'dumpsys', 'window'));
 /** Finds text on the real screen, system dialogs included, and returns its center. */
 const find = (pattern) => {
-  adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml');
+  try {
+    adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml');
+  } catch {
+    return null; // The screen was still moving. Callers try again.
+  }
   for (const node of adb('shell', 'cat', '/sdcard/ui.xml').matchAll(/<node [^>]*>/g)) {
     const text = / text="([^"]*)"/.exec(node[0])?.[1] ?? '';
     const b = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node[0]);
@@ -149,13 +153,20 @@ try {
   await shot('release');
   if (expected === 'app') {
     check('screen may sleep outside a workout', !awake());
-    await tapText(/^My Week$/); await tapText(/^Full Body 3-Day$/); await wait(1000);
-    await tapText(/^Start workout$/); await wait(1500); await shot('release-workout');
+    await tapText(/^My Week$/); await tapText(/^Full Body 3-Day$/); await wait(4500);
+    let at = null;
+    for (let i = 0; i < 8 && !at; i++) {
+      adb('shell', 'input', 'swipe', '540', '1600', '540', '1000', '400'); await wait(1200);
+      const found = find(/^Start workout$/);
+      if (found && found[1] > 350 && found[1] < 2000) at = found;
+    }
+    adb('shell', 'input', 'tap', ...at.map((v) => String(Math.round(v)))); await wait(1500); await shot('release-workout');
     check('screen stays on in a workout', awake());
-    await tapText(/^Keep screen on$/); await wait(1000);
+    adb('shell', 'input', 'tap', '90', '814'); await wait(1000);
+    // The running clock keeps uiautomator from settling, so tap the switch by position (Pixel 6 profile).
     check('the switch lets it sleep', !awake());
-    await tapText(/^Keep screen on$/); await wait(1000);
-    check('the switch keeps it on again', awake());
+    adb('shell', 'input', 'tap', '90', '814'); await wait(1000);
+    check('the switch keeps it on again', awake()); await shot('release-switch');
     back(); await wait(1000);
     check('screen may sleep after leaving the workout', !awake() && focused());
   }
