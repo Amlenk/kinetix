@@ -1,5 +1,6 @@
 package app.kinetix.training;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
@@ -156,6 +157,7 @@ public class MainActivity extends Activity {
 
     /** Android 12 and older. Newer versions use the callback registered in onCreate. */
     @Override
+    @SuppressLint("GestureBackNavigation")
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
         goBack();
