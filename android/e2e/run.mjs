@@ -21,7 +21,12 @@ const check = (name, ok, detail = '') => {
   log.push(`${ok ? 'PASS' : 'FAIL'} ${name}${detail === '' ? '' : `: ${detail}`}`);
   console.log(log.at(-1));
 };
-const awake = () => /SCREEN_BRIGHT_WAKE_LOCK\s+'WindowManager/.test(adb('shell', 'dumpsys', 'power'));
+/** Reads our own window's flags. The emulator holds wake locks of its own, so the system-wide list proves nothing. */
+const awake = () => {
+  const mine = adb('shell', 'dumpsys', 'window', 'windows').split(/\n(?= {2}Window #)/).filter((w) => w.split('\n')[0].includes(PKG));
+  if (!mine.length) throw new Error('No KINETIX window found');
+  return mine.some((w) => /\bfl=[^\n]*KEEP_SCREEN_ON/.test(w));
+};
 const focused = () => /mCurrentFocus=.*app\.kinetix/.test(adb('shell', 'dumpsys', 'window'));
 /** Finds text on the real screen, system dialogs included, and returns its center. */
 const find = (pattern) => {
@@ -71,10 +76,13 @@ try {
     back(); await wait(800);
     check('back closes the form guide', (await page.locator('.drawer').count()) === 0 && focused());
 
+    const beforeWorkout = awake();
     await page.getByRole('link', { name: 'My Week' }).click();
     await btn('Full Body 3-Day').click();
     await btn('Start workout').first().click(); await wait(800);
+    check('screen may sleep before a workout', beforeWorkout === false);
     check('screen stays on in a workout', awake());
+    log.push(`INFO power: ${adb('shell', 'dumpsys', 'power').split('\n').filter((l) => /WAKE_LOCK|mStayOn/.test(l)).map((l) => l.trim()).join(' ; ')}`);
     await page.getByLabel('Set 1 weight in kg').first().click(); await wait(1500); await shot('keyboard');
     const field = await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return [document.activeElement.getAttribute('aria-label'), Math.round(r.bottom), innerHeight]; });
     check('keyboard does not cover the field', field[1] < field[2], field.join(', '));
@@ -94,11 +102,15 @@ try {
     const again = await (await device.webView({ pkg: PKG })).page();
     again.on('pageerror', (e) => errors.push(String(e)));
     const b2 = (name) => again.getByRole('button', { name, exact: true });
-    check('screen lock is released outside a workout', !awake());
+    check('screen may sleep after a restart', !awake());
+    log.push(`INFO power: ${adb('shell', 'dumpsys', 'power').split('\n').filter((l) => /WAKE_LOCK|mStayOn/.test(l)).map((l) => l.trim()).join(' ; ')}`);
+    log.push(`INFO first paint ${await again.evaluate(() => Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? -1))} ms after the page starts loading`);
     await again.getByRole('link', { name: /My Week/ }).click();
-    await b2('Resume workout').click();
+    await b2('Resume workout').click(); await wait(600);
+    check('screen stays on after resuming', awake());
     check('workout survives a restart', (await again.getByRole('checkbox', { name: 'Set 1 done' }).first().getAttribute('aria-checked')) === 'true');
     await b2('Finish workout').click(); await wait(800);
+    check('screen may sleep after finishing', !awake());
     const sessions = () => again.evaluate(() => JSON.parse(localStorage.getItem('kinetix:sessions') ?? '[]').length);
     check('workout is logged', (await sessions()) === 1);
     await shot('progress');
