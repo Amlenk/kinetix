@@ -21,7 +21,10 @@ const check = (name, ok, detail = '') => {
   log.push(`${ok ? 'PASS' : 'FAIL'} ${name}${detail === '' ? '' : `: ${detail}`}`);
   console.log(log.at(-1));
 };
-/** Reads our own window's flags. The emulator holds wake locks of its own, so the system-wide list proves nothing. */
+/**
+ * Reads our own window's flags. Only the release build gives a true answer: an attached debugger makes
+ * Chromium hold the screen on by itself.
+ */
 const awake = () => {
   const mine = adb('shell', 'dumpsys', 'window', 'windows').split(/\n(?= {2}Window #)/).filter((w) => w.split('\n')[0].includes(PKG));
   if (!mine.length) throw new Error('No KINETIX window found');
@@ -76,13 +79,9 @@ try {
     back(); await wait(800);
     check('back closes the form guide', (await page.locator('.drawer').count()) === 0 && focused());
 
-    const beforeWorkout = awake();
     await page.getByRole('link', { name: 'My Week' }).click();
     await btn('Full Body 3-Day').click();
     await btn('Start workout').first().click(); await wait(800);
-    check('screen may sleep before a workout', beforeWorkout === false);
-    check('screen stays on in a workout', awake());
-    log.push(`INFO power: ${adb('shell', 'dumpsys', 'power').split('\n').filter((l) => /WAKE_LOCK|mStayOn/.test(l)).map((l) => l.trim()).join(' ; ')}`);
     await page.getByLabel('Set 1 weight in kg').first().click(); await wait(1500); await shot('keyboard');
     const field = await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return [document.activeElement.getAttribute('aria-label'), Math.round(r.bottom), innerHeight]; });
     check('keyboard does not cover the field', field[1] < field[2], field.join(', '));
@@ -102,15 +101,11 @@ try {
     const again = await (await device.webView({ pkg: PKG })).page();
     again.on('pageerror', (e) => errors.push(String(e)));
     const b2 = (name) => again.getByRole('button', { name, exact: true });
-    check('screen may sleep after a restart', !awake());
-    log.push(`INFO power: ${adb('shell', 'dumpsys', 'power').split('\n').filter((l) => /WAKE_LOCK|mStayOn/.test(l)).map((l) => l.trim()).join(' ; ')}`);
     log.push(`INFO first paint ${await again.evaluate(() => Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? -1))} ms after the page starts loading`);
     await again.getByRole('link', { name: /My Week/ }).click();
     await b2('Resume workout').click(); await wait(600);
-    check('screen stays on after resuming', awake());
     check('workout survives a restart', (await again.getByRole('checkbox', { name: 'Set 1 done' }).first().getAttribute('aria-checked')) === 'true');
     await b2('Finish workout').click(); await wait(800);
-    check('screen may sleep after finishing', !awake());
     const sessions = () => again.evaluate(() => JSON.parse(localStorage.getItem('kinetix:sessions') ?? '[]').length);
     check('workout is logged', (await sessions()) === 1);
     await shot('progress');
@@ -152,6 +147,18 @@ try {
   const pattern = expected === 'notice' ? /^One update needed$/ : /^Build my week$/;
   for (const t0 = Date.now(); !ready && Date.now() - t0 < 40000; ) { if (find(pattern)) ready = Date.now() - t0; else await wait(500); }
   await shot('release');
+  if (expected === 'app') {
+    check('screen may sleep outside a workout', !awake());
+    await tapText(/^My Week$/); await tapText(/^Full Body 3-Day$/); await wait(1000);
+    await tapText(/^Start workout$/); await wait(1500); await shot('release-workout');
+    check('screen stays on in a workout', awake());
+    await tapText(/^Keep screen on$/); await wait(1000);
+    check('the switch lets it sleep', !awake());
+    await tapText(/^Keep screen on$/); await wait(1000);
+    check('the switch keeps it on again', awake());
+    back(); await wait(1000);
+    check('screen may sleep after leaving the workout', !awake() && focused());
+  }
   check('release build opens', ready > 0, `${ready} ms, slowed by this check`);
   check('no crashes', !adb('logcat', '-d', '-b', 'crash').includes(PKG));
 } catch (e) {
