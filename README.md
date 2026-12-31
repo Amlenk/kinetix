@@ -45,6 +45,23 @@ To add an exercise, edit `src/data/exercises.ts`. To add a food or a meal, edit 
 
 The offline list is written at build time by the small plugin in `vite.config.ts`. It needs `npm run build` and HTTPS (or localhost), so it is off in `npm run dev`.
 
+## Android app
+
+`android/` wraps the built site in a small native app. It carries every file with it, asks for no permissions (not even internet), and keeps data in its own private storage. It needs Android 8 or newer and an up-to-date Android System WebView. It does not update itself: share a new APK for each version.
+
+```bash
+npm run build
+cd android && ./gradlew assembleRelease   # needs JDK 17+ and the Android SDK
+```
+
+This writes an unsigned APK. Before you build a new version, raise `versionCode` in `android/app/build.gradle`. Then sign it with the same key as last time, or phones will refuse the update:
+
+```bash
+apksigner sign --ks kinetix-release.jks --out KINETIX.apk app/build/outputs/apk/release/app-release-unsigned.apk
+```
+
+Never commit the key. The `Android app` workflow builds each push to the `android` branch and runs it on Android 10, 14 and 16 emulators.
+
 ## Swap in a 3D model
 
 `src/components/anatomy/AnatomyViewport.tsx` is the only file that knows how the body is drawn. To use a Three.js `.glb`:

@@ -32,7 +32,7 @@ const awake = () => {
 };
 const focused = () => /mCurrentFocus=.*app\.kinetix/.test(adb('shell', 'dumpsys', 'window'));
 /** Finds text on the real screen, system dialogs included, and returns its center. */
-const find = (pattern) => {
+const find = (pattern, top = 0, bottom = 1e4) => {
   try {
     adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml');
   } catch {
@@ -41,7 +41,8 @@ const find = (pattern) => {
   for (const node of adb('shell', 'cat', '/sdcard/ui.xml').matchAll(/<node [^>]*>/g)) {
     const text = / text="([^"]*)"/.exec(node[0])?.[1] ?? '';
     const b = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node[0]);
-    if (b && pattern.test(text)) return [(+b[1] + +b[3]) / 2, (+b[2] + +b[4]) / 2];
+    const y = b ? (+b[2] + +b[4]) / 2 : -1;
+    if (y >= top && y <= bottom && pattern.test(text)) return [(+b[1] + +b[3]) / 2, y];
   }
   return null;
 };
@@ -157,8 +158,7 @@ try {
     let at = null;
     for (let i = 0; i < 8 && !at; i++) {
       adb('shell', 'input', 'swipe', '540', '1600', '540', '1000', '400'); await wait(1200);
-      const found = find(/^Start workout$/);
-      if (found && found[1] > 350 && found[1] < 2000) at = found;
+      at = find(/^Start workout$/, 350, 2000);
     }
     adb('shell', 'input', 'tap', ...at.map((v) => String(Math.round(v)))); await wait(1500); await shot('release-workout');
     check('screen stays on in a workout', awake());
