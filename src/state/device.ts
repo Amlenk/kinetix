@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { android } from '../lib/native';
 import { createStore, useStore } from '../lib/store';
 import { useData } from './data';
 import { useLive } from './ui';
@@ -10,11 +11,11 @@ interface InstallEvent extends Event {
 
 const inBrowser = typeof window !== 'undefined';
 const standalone = () =>
-  inBrowser && (matchMedia('(display-mode: standalone)').matches || ('standalone' in navigator && navigator.standalone === true));
+  inBrowser && (android !== undefined || matchMedia('(display-mode: standalone)').matches || ('standalone' in navigator && navigator.standalone === true));
 
 /** iPhones and iPads. Recent iPads call themselves Macs, but Macs have no touch screen. */
 export const isApple = inBrowser && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1));
-export const canKeepAwake = inBrowser && 'wakeLock' in navigator;
+export const canKeepAwake = android !== undefined || (inBrowser && 'wakeLock' in navigator);
 
 const device = createStore<{ installed: boolean; offline: boolean; prompt: InstallEvent | null }>({ installed: standalone(), offline: false, prompt: null });
 export const useDevice = <S,>(selector: (s: { installed: boolean; offline: boolean; prompt: InstallEvent | null }) => S) => useStore(device, selector);
@@ -36,7 +37,8 @@ export async function install() {
 
 /** Keeps a copy of the app for offline use. Quietly does nothing where that is not possible. */
 export async function startOffline() {
-  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+  // The Android app carries its own files.
+  if (android || !import.meta.env.PROD || !('serviceWorker' in navigator)) return;
   try {
     await navigator.serviceWorker.register('./sw.js');
     await navigator.serviceWorker.ready;
@@ -55,6 +57,10 @@ export function useKeepAwake() {
   const active = wanted && working;
   useEffect(() => {
     if (!active || !canKeepAwake) return;
+    if (android) {
+      android.keepAwake(true);
+      return () => android?.keepAwake(false);
+    }
     let lock: WakeLockSentinel | null = null;
     let over = false;
     const hold = async () => {

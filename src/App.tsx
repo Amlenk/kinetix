@@ -7,7 +7,7 @@ import { Toasts } from './components/Toasts';
 import { TopBar } from './components/TopBar';
 import { whenSaveFails } from './state/data';
 import { useKeepAwake } from './state/device';
-import { followHash, toast, ui, useLive, useUi } from './state/ui';
+import { followHash, goBack, toast, ui, useLive, useUi } from './state/ui';
 import { Atlas } from './views/Atlas';
 import { Calories } from './views/Calories';
 import { Meals } from './views/Meals';
@@ -22,7 +22,7 @@ export function App() {
   useKeepAwake();
 
   useEffect(() => {
-    whenSaveFails(() => toast('This browser is not saving data. Export a backup in Settings.'));
+    whenSaveFails(() => toast('Your data is not being saved. Export a backup in Settings.'));
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -31,6 +31,7 @@ export function App() {
     };
     const onHash = () => followHash(location.hash);
     onHash();
+    window.kinetixBack = goBack;
     window.addEventListener('keydown', onKey);
     window.addEventListener('hashchange', onHash);
     return () => {

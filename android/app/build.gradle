@@ -1,0 +1,35 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The app carries the built site, so it needs no connection and no internet permission.
+def site = file("$rootDir/../dist")
+
+android {
+    namespace 'app.kinetix.training'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'app.kinetix.training'
+        minSdk 26
+        targetSdk 36
+        // Raise both for every APK you share. Android refuses to install a lower versionCode over a higher one.
+        versionCode 1
+        versionName '1.0.0'
+    }
+    sourceSets.main.assets.srcDir site
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint {
+        abortOnError true
+        disable 'SetJavaScriptEnabled', 'AndroidGradlePluginVersion', 'OldTargetApi', 'GradleDependency'
+    }
+}
+
+tasks.named('preBuild') {
+    doFirst {
+        if (!new File(site, 'index.html').exists()) throw new GradleException('Run "npm run build" in the project folder first.')
+    }
+}

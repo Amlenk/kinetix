@@ -2,6 +2,7 @@ import { useRef, useState, type ChangeEvent } from 'react';
 import { exportBackup, parseBackup } from '../lib/backup';
 import { playChime } from '../lib/chime';
 import { today } from '../lib/dates';
+import { android } from '../lib/native';
 import { clearEverything, data, REST_CHOICES, setSettings, useData } from '../state/data';
 import { canKeepAwake, install, isApple, useDevice } from '../state/device';
 import { toast, ui, useUi } from '../state/ui';
@@ -24,6 +25,7 @@ function Body() {
   const [error, setError] = useState('');
 
   const download = () => {
+    if (android) return android.saveBackup(exportBackup(data.get()), `kinetix-backup-${today()}.json`);
     const url = URL.createObjectURL(new Blob([exportBackup(data.get())], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
@@ -33,10 +35,11 @@ function Body() {
   };
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(exportBackup(data.get()));
+      if (android) android.copy(exportBackup(data.get()));
+      else await navigator.clipboard.writeText(exportBackup(data.get()));
       toast('Backup copied');
     } catch {
-      setError('This browser blocked copying. Use Download instead.');
+      setError('Copying was blocked. Use Export JSON instead.');
     }
   };
   const restore = (raw: string) => {
@@ -62,7 +65,7 @@ function Body() {
       <div className="divide-y divide-line px-5">
         <div className="flex flex-wrap items-center justify-between gap-3 py-4"><span className="font-medium">Units</span><Segmented label="Units" value={settings.unit} onChange={(unit) => setSettings({ unit })} options={[{ value: 'kg', label: 'kg and cm' }, { value: 'lbs', label: 'lbs and ft' }]} /></div>
         <div className="flex flex-wrap items-center justify-between gap-3 py-4"><span className="font-medium">Default rest</span><Segmented label="Default rest" value={settings.restSeconds} onChange={(restSeconds) => setSettings({ restSeconds })} options={REST_CHOICES.map((s) => ({ value: s, label: <span className="num">{s}s</span> }))} /></div>
-        <div className="flex flex-wrap items-center justify-between gap-3 py-4"><span className="-ml-2"><Toggle label="Chime when rest ends" on={settings.sound} onChange={(sound) => setSettings({ sound })} /></span><button type="button" className="pill pill-line" onClick={() => { if (!playChime()) toast('Sound is blocked in this browser'); }}>Test chime</button></div>
+        <div className="flex flex-wrap items-center justify-between gap-3 py-4"><span className="-ml-2"><Toggle label="Chime when rest ends" on={settings.sound} onChange={(sound) => setSettings({ sound })} /></span><button type="button" className="pill pill-line" onClick={() => { if (!playChime()) toast('Sound is blocked on this device'); }}>Test chime</button></div>
         {canKeepAwake && <div className="py-4"><span className="-ml-2"><Toggle label="Keep screen on during a workout" on={settings.keepAwake} onChange={(keepAwake) => setSettings({ keepAwake })} /></span></div>}
         {(offline || installed) && (
           <section className="flex flex-wrap items-center justify-between gap-3 py-5">
@@ -80,7 +83,7 @@ function Body() {
         )}
         <section className="py-5">
           <h3 className="font-semibold">Backup</h3>
-          <p className="mt-1 text-sm text-muted">Everything lives in this browser only. Export a file before you clear your browser data or change devices.</p>
+          <p className="mt-1 text-sm text-muted">{android ? 'Everything lives in this app only. Export a file before you uninstall it or change phones.' : 'Everything lives in this browser only. Export a file before you clear your browser data or change devices.'}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" className="pill pill-white" onClick={download}>Export JSON</button>
             <button type="button" className="pill pill-line" onClick={copy}>Copy to clipboard</button>

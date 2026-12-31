@@ -180,3 +180,16 @@ export function finishWorkout(): boolean {
   discardWorkout();
   return true;
 }
+
+/** One step back: closes whatever is on top, then returns to the Atlas. False when there is nothing left to close. */
+export function goBack(): boolean {
+  const s = ui.get();
+  if (s.palette) ui.set({ palette: null });
+  else if (s.settings) ui.set({ settings: false });
+  else if (s.generator) ui.set({ generator: false });
+  else if (s.tab === 'atlas' && s.exerciseId) closeExercise();
+  else if (s.tab === 'week' && live.get().open) live.set({ open: false });
+  else if (s.tab !== 'atlas') openTab('atlas');
+  else return false;
+  return true;
+}
