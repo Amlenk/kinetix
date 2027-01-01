@@ -74,6 +74,14 @@ const start = () => adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivit
 try {
   adb('logcat', '-c');
   if (expected === 'app') {
+    // Google Play services restarts itself soon after a fresh boot, and Android closes every app that is using its
+    // fonts when it does. Wait until it has been steady for 75 seconds, so that is not mistaken for a crash of ours.
+    const services = () => { try { return adb('shell', 'pidof', 'com.google.android.gms.persistent').trim(); } catch { return ''; } };
+    let pid = services();
+    for (let steady = 0, total = 0; steady < 75 && total < 360; steady += 5, total += 5) {
+      await wait(5000);
+      if (services() !== pid) { pid = services(); steady = -5; }
+    }
     // Update over the last shared version, the way people will on their own phones.
     adb('uninstall', PKG);
     adb('install', '../../out/app-previous.apk');
