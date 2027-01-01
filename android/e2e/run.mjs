@@ -205,7 +205,7 @@ try {
     const box = again.getByLabel('Search foods', { exact: true });
     await box.fill('masala dosa'); await wait(1500);
     check('built-in foods are found', (await again.locator('section[aria-label="Indian and everyday"] li').first().innerText()).startsWith('Masala dosa'));
-    await again.getByRole('button', { name: /^Log 1 dosa/ }).click(); await wait(300);
+    await again.getByRole('button', { name: /^Log 1 dosa/ }).first().click(); await wait(300);
     await box.fill('muscleblaze whey'); await again.getByRole('button', { name: /^Search online brands/ }).click();
     // Each server on its own, so a pass above cannot hide a broken fallback.
     for (const url of ['https://world.openfoodfacts.org/cgi/search.pl?search_terms=oreo&json=1&page_size=2&fields=code', 'https://search.openfoodfacts.org/search?q=oreo&page_size=2&fields=code', 'https://world.openfoodfacts.org/api/v2/product/8906116954805.json?fields=code', 'https://world.openfoodfacts.org/cgi/search.pl?search_terms=whey&json=1&page_size=3&fields=code,countries_tags&countries_tags_en=india', 'https://search.openfoodfacts.org/search?q=whey%20countries_tags%3A%22en%3Aindia%22&page_size=3&fields=code,countries_tags', 'https://search.openfoodfacts.org/search?q=code%3A8906116954805&page_size=2&fields=code']) {
