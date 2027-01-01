@@ -5,7 +5,7 @@ import { NumberField, PageTitle, Segmented, Slider } from '../components/ui';
 import { foodById, MEALS, mealById } from '../data/meals';
 import type { Meal, MealTag } from '../data/types';
 import { today } from '../lib/dates';
-import { ingredientMacros, kcalOf, scaleMeal, sumDay, targetsFor, totalMacros, type ScaleBy, type ScaleMode } from '../lib/nutrition';
+import { ingredientMacros, scaleMeal, sumDay, targetsFor, totalMacros, type ScaleBy, type ScaleMode } from '../lib/nutrition';
 import { round } from '../lib/units';
 import { data, logFood, removeFood, useData } from '../state/data';
 import { openTab, toast, ui, useUi } from '../state/ui';
@@ -45,7 +45,7 @@ function Recipes() {
               <li key={m.id} className="border-b border-line">
                 <button type="button" aria-pressed={on} onClick={() => choose(m.id)} className={`w-full py-3 text-left ${on ? 'text-coral-text' : 'hover:text-coral-text'}`}>
                   <span className="block font-medium">{m.name}</span>
-                  <span className="num text-sm text-muted">{Math.round(t.protein)} g protein, {Math.round(kcalOf(t))} kcal, {m.minutes} min</span>
+                  <span className="num text-sm text-muted">{Math.round(t.protein)} g protein, {Math.round(t.kcal)} kcal, {m.minutes} min</span>
                 </button>
               </li>
             );
@@ -66,7 +66,7 @@ function MealScaler({ meal }: { meal: Meal }) {
   const [mode, setMode] = useState<ScaleMode>('whole');
   const items = scaleMeal(meal, by, target, mode);
   const now = totalMacros(items);
-  const kcal = kcalOf(now);
+  const { kcal } = now;
   const profile = useData((s) => s.profile);
   const log = useData((s) => s.foodLog);
   const budget = targetsFor(profile);
@@ -81,7 +81,7 @@ function MealScaler({ meal }: { meal: Meal }) {
     setTarget(value);
   };
   const add = () => {
-    logFood({ name: meal.name, detail: `${Math.round(now.protein)} P, ${Math.round(now.carbs)} C, ${Math.round(now.fat)} F`, protein: round(now.protein, 1), carbs: round(now.carbs, 1), fat: round(now.fat, 1) });
+    logFood({ name: meal.name, detail: `${Math.round(now.protein)} P, ${Math.round(now.carbs)} C, ${Math.round(now.fat)} F`, protein: round(now.protein, 1), carbs: round(now.carbs, 1), fat: round(now.fat, 1), kcal: round(kcal, 1) });
     const id = data.get().foodLog.at(-1)!.id;
     toast(`${meal.name} added to today`, () => removeFood(id));
   };

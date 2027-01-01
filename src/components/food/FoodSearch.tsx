@@ -103,7 +103,7 @@ export function FoodSearch() {
               )}
             </div>
             {hits.length > 0 && <Rows label="Foods" foods={hits.map((food) => ({ food }))} />}
-            {!hits.length && !isBarcode(typed) && <p className="mt-5 text-muted">{ready ? <>Nothing in the built-in list matches “{typed}”. Try the brand search, or add it yourself.</> : 'Loading the full list.'}</p>}
+            {!hits.length && !isBarcode(typed) && <p className="mt-5 text-muted">{ready ? <>Nothing in the built-in list matches “{typed}”.{!current && ' Try the brand search, or add it yourself.'}</> : 'Loading the full list.'}</p>}
           </>
         ) : (
           <>

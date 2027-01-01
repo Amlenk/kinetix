@@ -162,7 +162,7 @@ export interface Food {
   id: string;
   name: string;
   /** Per 100 g, in the state named. */
-  per100: Macros;
+  per100: Macros & { kcal: number };
 }
 
 export type FoodRole = 'protein' | 'carb' | 'fat' | 'veg' | 'flavor';

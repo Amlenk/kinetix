@@ -172,7 +172,7 @@ describe('nutrition', () => {
     const meal = mealById.get('chicken-rice-bowl')!;
     for (const mode of ['whole', 'protein'] as const) {
       expect(totalMacros(scaleMeal(meal, 'protein', 50, mode)).protein).toBeCloseTo(50, 6);
-      expect(kcalOf(totalMacros(scaleMeal(meal, 'kcal', 700, mode)))).toBeCloseTo(700, 6);
+      expect(totalMacros(scaleMeal(meal, 'kcal', 700, mode)).kcal).toBeCloseTo(700, 6);
     }
     const rice = (items: typeof meal.ingredients) => items.find((x) => x.foodId === 'rice')!.grams;
     expect(rice(scaleMeal(meal, 'protein', 50, 'protein'))).toBe(180);
@@ -260,6 +260,16 @@ describe('food search', () => {
     const idli = BASIC_FOODS.find((f) => f.name === 'Idli')!;
     expect(portion(idli, 80).kcal).toBeGreaterThan(100);
     expect(portion(idli, 80).kcal).toBeLessThan(130);
+  });
+  it('gives recipes the same numbers as the search', async () => {
+    await loadUsda();
+    const pairs: [string, string][] = [['almonds', 'c:almonds'], ['peanut-butter', 'c:peanut-butter'], ['honey', 'c:honey'], ['avocado', 'c:avocado'], ['banana', 'c:banana'], ['tuna', 'c:tuna-canned-in-water'], ['oats', 'c:oats-dry'], ['whey', 'c:whey-protein-generic'], ['roti', 'd:roti'], ['paneer', 'c:paneer'], ['chicken', 'c:chicken-breast-cooked'], ['bread', 'c:brown-bread']];
+    expect(foodById.get('bread')!.per100).toEqual({ kcal: 252, protein: 12.5, carbs: 42.7, fat: 3.5 });
+    for (const [recipe, search] of pairs) expect(findFood(search, [])!.per100, recipe).toMatchObject(foodById.get(recipe)!.per100);
+    // The rest come from the long list. Each must exist there or in the everyday list with exactly these values.
+    const same = (a: { kcal: number; protein: number; carbs: number; fat: number }, b: typeof a) => a.kcal === b.kcal && a.protein === b.protein && a.carbs === b.carbs && a.fat === b.fat;
+    const word: Record<string, string> = { tofu: 'tofu firm', prawns: 'shrimp cooked', rajma: 'kidney beans cooked', moong: 'mung beans raw', rice: 'rice white long-grain cooked', 'sweet-potato': 'sweet potato baked', pepper: 'peppers sweet red raw', spinach: 'spinach raw', broccoli: 'broccoli cooked boiled drained' };
+    for (const [id, q] of Object.entries(word)) expect(searchFoods(q, [], 200).some((f) => same(f.per100, foodById.get(id)!.per100)), id).toBe(true);
   });
   it('writes a log entry that keeps the label calories and can be reopened', () => {
     const beer = BASIC_FOODS.find((f) => f.name === 'Beer')!;

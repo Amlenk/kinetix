@@ -1,7 +1,7 @@
 import { foodById } from '../data/meals';
 import type { Macros, Meal, MealIngredient } from '../data/types';
 
-/** 4, 4 and 9 kcal per gram, so calories and macros always agree with each other. */
+/** 4, 4 and 9 kcal per gram. Used for targets, and for entries that have macros but no calorie figure of their own. */
 export const kcalOf = (m: Macros) => m.protein * 4 + m.carbs * 4 + m.fat * 9;
 export const addMacros = (a: Macros, b: Macros): Macros => ({ protein: a.protein + b.protein, carbs: a.carbs + b.carbs, fat: a.fat + b.fat });
 export const NO_MACROS: Macros = { protein: 0, carbs: 0, fat: 0 };
@@ -61,15 +61,15 @@ export function targetsFor(p: Profile): Targets {
 export type ScaleMode = 'whole' | 'protein';
 export type ScaleBy = 'protein' | 'kcal';
 
-export function ingredientMacros({ foodId, grams }: Pick<MealIngredient, 'foodId' | 'grams'>): Macros {
+export function ingredientMacros({ foodId, grams }: Pick<MealIngredient, 'foodId' | 'grams'>): DayTotal {
   const food = foodById.get(foodId);
   if (!food) throw new Error(`Unknown food "${foodId}"`);
   const k = grams / 100;
-  return { protein: food.per100.protein * k, carbs: food.per100.carbs * k, fat: food.per100.fat * k };
+  return { kcal: food.per100.kcal * k, protein: food.per100.protein * k, carbs: food.per100.carbs * k, fat: food.per100.fat * k };
 }
 
-export const totalMacros = (items: Pick<MealIngredient, 'foodId' | 'grams'>[]) => items.map(ingredientMacros).reduce(addMacros, NO_MACROS);
-const measure = (items: MealIngredient[], by: ScaleBy) => (by === 'protein' ? totalMacros(items).protein : kcalOf(totalMacros(items)));
+export const totalMacros = (items: Pick<MealIngredient, 'foodId' | 'grams'>[]) => sumDay(items.map(ingredientMacros));
+const measure = (items: MealIngredient[], by: ScaleBy) => totalMacros(items)[by];
 
 /**
  * Scales a meal to a protein or calorie target. "whole" keeps the recipe's

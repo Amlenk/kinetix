@@ -93,7 +93,7 @@ Never commit the key. The `Android app` workflow builds each push to the `androi
 | Estimated one-rep max | Epley: weight × (1 + reps / 30). A single counts as its own weight. Less reliable above about 10 reps |
 | Resting calories | Mifflin-St Jeor |
 | Maintenance | Resting calories × an activity factor |
-| Calories in food | Protein 4, carbs 4, fat 9 kcal per gram |
+| Calories in food | The food's own figure from USDA or the label, in recipes and search alike. Entries with macros only use 4, 4 and 9 kcal per gram |
 
 Food values are typical figures per 100 g. Brands differ, paneer most of all, so use the packet when you have one. Calorie targets are estimates for healthy adults, and the form cues are general guidance, not medical advice.
 

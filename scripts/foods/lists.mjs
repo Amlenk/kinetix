@@ -133,6 +133,9 @@ export const DISHES = [
   ['Nimbu pani', 'lemonade shikanji lime water', { sugar: 18 }, 250, [['glass', 250]], 'ml'],
 ];
 
+/**
+ * Some USDA names cover two foods. "Name @252" picks the one with 252 kcal, and the build stops if a name is unclear.
+ */
 /** [USDA entry, clear name, other names, [[serving, grams], ...], unit] */
 export const COMMON = [
   ['Egg, whole, cooked, hard-boiled', 'Boiled egg', 'anda whole', [['egg', 50]]],
@@ -162,10 +165,10 @@ export const COMMON = [
   ['Oil, mustard', 'Mustard oil', 'sarson tel', [['tsp', 4.5], ['tbsp', 13.5]]],
   ['Peanut Butter, smooth', 'Peanut butter', 'smooth', [['tbsp', 16]]],
   ['Rice, brown, long-grain, cooked', 'Brown rice, cooked', 'chawal', [['katori', 150]]],
-  ['Oats', 'Oats, dry', 'rolled oatmeal', [['half cup', 40]]],
+  ['Cereals, oats, regular and quick, not fortified, dry', 'Oats, dry', 'rolled oatmeal', [['half cup', 40]]],
   ['Quinoa, cooked', 'Quinoa, cooked', '', [['katori', 150]]],
   ['Bread, white', 'White bread', 'toast slice', [['slice', 28]]],
-  ['Bread, whole-wheat', 'Brown bread', 'whole wheat toast slice atta', [['slice', 32]]],
+  ['Bread, whole-wheat @252', 'Brown bread', 'whole wheat toast slice atta', [['slice', 32]]],
   ['Pasta, cooked, with added salt', 'Pasta, cooked', 'spaghetti macaroni', [['plate', 200]]],
   ['Bananas, raw', 'Banana', 'kela', [['medium banana', 118], ['small banana', 80]]],
   ['Apples, raw, with skin', 'Apple', 'seb', [['medium apple', 180]]],
@@ -209,7 +212,7 @@ export const COMMON = [
   ['Chocolate, dark, 70-85% cacao solids', 'Dark chocolate, 70 to 85%', '', [['square', 10]]],
   ['Candies, milk chocolate', 'Milk chocolate', 'bar', [['square', 8], ['bar', 40]]],
   ['Ice creams, vanilla', 'Vanilla ice cream', '', [['scoop', 66]]],
-  ['Doughnuts, yeast-leavened, glazed', 'Glazed doughnut', 'donut', [['doughnut', 60]]],
+  ['Doughnuts, yeast-leavened, glazed @421', 'Glazed doughnut', 'donut', [['doughnut', 60]]],
   ['Croissants, butter', 'Croissant', '', [['croissant', 57]]],
   ['Pancakes, plain', 'Pancake', '', [['pancake', 40]]],
   ['Snacks, potato chips, plain, salted', 'Potato chips', 'crisps wafers salted', [['small bag', 28]]],
@@ -233,3 +236,17 @@ export const OWN = [
   ['Paneer', 'cottage cheese raw', EXTRA.paneer, [['cube', 15], ['100 g block', 100]]],
   ['Soya chunks, dry', 'nutrela meal maker', EXTRA.soya, [['katori', 40]]],
 ];
+
+/**
+ * Ingredients of the recipes in src/data/meals.ts. Each one is the id of a food above (c: or d:) or an exact
+ * USDA entry, so a recipe and the food search always give the same numbers.
+ */
+export const RECIPE_FOODS = {
+  chicken: 'c:chicken-breast-cooked', paneer: 'c:paneer', tofu: 'Tofu, raw, firm, prepared with calcium sulfate', egg: 'c:egg-raw', 'egg-white': 'c:egg-white',
+  whey: 'c:whey-protein-generic', 'greek-yogurt': 'c:greek-yogurt-nonfat', curd: 'c:curd', salmon: 'c:salmon-cooked', prawns: 'Crustaceans, shrimp, cooked',
+  tuna: 'c:tuna-canned-in-water', soya: 'c:soya-chunks-dry', lentils: 'c:lentils-boiled', rajma: 'Beans, kidney, all types, mature seeds, cooked', chickpeas: 'c:chickpeas-boiled',
+  moong: 'Mung beans, mature seeds, raw', rice: 'Rice, white, long-grain, cooked', quinoa: 'c:quinoa-cooked', roti: 'd:roti', bread: 'c:brown-bread', oats: 'c:oats-dry',
+  'sweet-potato': 'Sweet potato, cooked, baked in skin, flesh, without salt', potato: 'c:boiled-potato', milk: 'c:toned-milk-2-fat', coffee: 'c:black-coffee', banana: 'c:banana',
+  blueberries: 'c:blueberries', honey: 'c:honey', almonds: 'c:almonds', 'peanut-butter': 'c:peanut-butter', avocado: 'c:avocado', oil: 'c:olive-oil', ghee: 'c:ghee', onion: 'c:onion',
+  tomato: 'c:tomato', pepper: 'Peppers, sweet, red, raw', spinach: 'Spinach, raw', broccoli: 'Broccoli, cooked, boiled, drained, without salt', cucumber: 'c:cucumber',
+};

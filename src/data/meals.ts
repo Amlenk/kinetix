@@ -1,51 +1,55 @@
+import VALUES from './recipe-foods.json';
 import type { Food, FoodRole, Meal, MealIngredient } from './types';
 
-const f = (id: string, name: string, protein: number, carbs: number, fat: number): Food => ({ id, name, per100: { protein, carbs, fat } });
+const f = (id: string, name: string): Food => {
+  const [kcal, protein, carbs, fat] = (VALUES as Record<string, number[]>)[id]!;
+  return { id, name, per100: { kcal: kcal!, protein: protein!, carbs: carbs!, fat: fat! } };
+};
 
 /**
- * Typical values per 100 g, in the state named. Packaged foods vary by brand,
- * so check the label for whey, soya chunks and paneer in particular.
+ * Recipe ingredients. Their numbers come from the same list as the food search: see RECIPE_FOODS in
+ * scripts/foods/lists.mjs. Packaged foods vary, so check the label for whey, soya chunks and paneer.
  */
 export const FOODS: Food[] = [
-  f('chicken', 'Chicken breast, cooked', 31, 0, 3.6),
-  f('paneer', 'Paneer', 19, 3.4, 22),
-  f('tofu', 'Firm tofu', 17.3, 2.8, 8.7),
-  f('egg', 'Whole egg', 12.6, 0.7, 9.5),
-  f('egg-white', 'Egg white', 10.9, 0.7, 0.2),
-  f('whey', 'Whey protein powder', 78, 8, 6),
-  f('greek-yogurt', 'Greek yogurt, nonfat', 10.2, 3.6, 0.4),
-  f('curd', 'Curd (dahi), whole milk', 3.5, 4.7, 3.3),
-  f('salmon', 'Salmon, cooked', 22.1, 0, 12.4),
-  f('prawns', 'Prawns, cooked', 24, 0.2, 0.3),
-  f('tuna', 'Tuna in water, drained', 25.5, 0, 0.8),
-  f('soya', 'Soya chunks, dry', 52, 33, 0.5),
-  f('lentils', 'Masoor dal, cooked', 9, 20.1, 0.4),
-  f('rajma', 'Rajma (kidney beans), cooked', 8.7, 22.8, 0.5),
-  f('chickpeas', 'Chickpeas, cooked', 8.9, 27.4, 2.6),
-  f('moong', 'Split moong dal, dry', 23.9, 62.6, 1.2),
-  f('rice', 'White rice, cooked', 2.7, 28.2, 0.3),
-  f('quinoa', 'Quinoa, cooked', 4.4, 21.3, 1.9),
-  f('roti', 'Whole-wheat roti, no oil', 9.2, 50, 1.7),
-  f('bread', 'Whole-wheat bread', 12.5, 42.7, 3.5),
-  f('oats', 'Rolled oats, dry', 13.2, 67.7, 6.5),
-  f('sweet-potato', 'Sweet potato, baked', 2, 20.7, 0.2),
-  f('potato', 'Potato, boiled', 1.9, 20.1, 0.1),
-  f('milk', 'Milk, 2%', 3.4, 4.8, 2),
-  f('coffee', 'Cold black coffee', 0.1, 0, 0),
-  f('banana', 'Banana', 1.1, 22.8, 0.3),
-  f('blueberries', 'Blueberries', 0.7, 14.5, 0.3),
-  f('honey', 'Honey', 0.3, 82.4, 0),
-  f('almonds', 'Almonds', 21.2, 21.6, 49.9),
-  f('peanut-butter', 'Peanut butter', 22.2, 22.3, 51.4),
-  f('avocado', 'Avocado', 2, 8.5, 14.7),
-  f('oil', 'Olive or mustard oil', 0, 0, 100),
-  f('ghee', 'Ghee', 0.3, 0, 99.5),
-  f('onion', 'Onion', 1.1, 9.3, 0.1),
-  f('tomato', 'Tomato', 0.9, 3.9, 0.2),
-  f('pepper', 'Bell pepper', 1, 6, 0.3),
-  f('spinach', 'Spinach', 2.9, 3.6, 0.4),
-  f('broccoli', 'Broccoli, cooked', 2.4, 7.2, 0.4),
-  f('cucumber', 'Cucumber', 0.7, 3.6, 0.1),
+  f('chicken', 'Chicken breast, cooked'),
+  f('paneer', 'Paneer'),
+  f('tofu', 'Firm tofu'),
+  f('egg', 'Whole egg'),
+  f('egg-white', 'Egg white'),
+  f('whey', 'Whey protein powder'),
+  f('greek-yogurt', 'Greek yogurt, nonfat'),
+  f('curd', 'Curd (dahi), whole milk'),
+  f('salmon', 'Salmon, cooked'),
+  f('prawns', 'Prawns, cooked'),
+  f('tuna', 'Tuna in water, drained'),
+  f('soya', 'Soya chunks, dry'),
+  f('lentils', 'Masoor dal, cooked'),
+  f('rajma', 'Rajma (kidney beans), cooked'),
+  f('chickpeas', 'Chickpeas, cooked'),
+  f('moong', 'Split moong dal, dry'),
+  f('rice', 'White rice, cooked'),
+  f('quinoa', 'Quinoa, cooked'),
+  f('roti', 'Whole-wheat roti, no oil'),
+  f('bread', 'Whole-wheat bread'),
+  f('oats', 'Rolled oats, dry'),
+  f('sweet-potato', 'Sweet potato, baked'),
+  f('potato', 'Potato, boiled'),
+  f('milk', 'Milk, 2%'),
+  f('coffee', 'Cold black coffee'),
+  f('banana', 'Banana'),
+  f('blueberries', 'Blueberries'),
+  f('honey', 'Honey'),
+  f('almonds', 'Almonds'),
+  f('peanut-butter', 'Peanut butter'),
+  f('avocado', 'Avocado'),
+  f('oil', 'Olive or mustard oil'),
+  f('ghee', 'Ghee'),
+  f('onion', 'Onion'),
+  f('tomato', 'Tomato'),
+  f('pepper', 'Bell pepper'),
+  f('spinach', 'Spinach'),
+  f('broccoli', 'Broccoli, cooked'),
+  f('cucumber', 'Cucumber'),
 ];
 export const foodById = new Map(FOODS.map((x) => [x.id, x]));
 
