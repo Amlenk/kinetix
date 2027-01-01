@@ -1,0 +1,5 @@
+SDK 29
+  Current WebView package (name, version): (com.google.android.webview, 74.0.3729.185)
+PASS old WebView shows the update notice
+PASS release build opens: 1712 ms, slowed by this check
+PASS no crashes or freezes

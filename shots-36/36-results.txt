@@ -1,0 +1,54 @@
+SDK 36
+  Current WebView package (name, version): (com.google.android.webview, 133.0.6943.137)
+PASS updating over the last version keeps the data: 2.0.0 to 2.1.0
+PASS last session shows as ghost values: Last: 55 kg × 8 • Aim: 9 reps or 57.5 kg
+PASS starts on the Atlas
+PASS fonts load
+PASS no sideways scroll
+PASS asks for internet and the camera, and nothing else: android.permission.CAMERA,android.permission.INTERNET
+PASS the camera is off until someone scans
+PASS other addresses are refused
+PASS tapping a muscle selects it
+PASS back closes the form guide
+PASS keyboard does not cover the field: Set 1 weight in kg, 506, 574
+PASS rest chime plays with no tap: 9, running
+PASS a set can be marked as a warm-up
+PASS a swap leaves My Week alone
+PASS typed weight is kept
+INFO first paint 7748 ms after the page starts loading
+PASS workout survives a restart
+PASS workout is logged
+PASS the warm-up mark is saved
+PASS export writes a real file: /sdcard/Download/kinetix-backup-2027-01-01.json 4146 bytes
+PASS erase works
+PASS import restores the file
+PASS built-in foods are found
+INFO world.openfoodfacts.org/cgi/search.pl: 503 <!DOCTYPE html> <html lang="en"> <head> <meta charset="UTF-8"> <meta name="viewport" content="width=device-width, initial-scale=1.0"> <title>Page accessible to users with
+INFO search.openfoodfacts.org/search: 200 {"hits":[{"code":"0066721005694","_score":12.261429},{"code":"2000000046692","_score":11.5816145}],"aggregations":null,"facets":{},"charts":{},"page":1,"page_size":2,"pag
+INFO world.openfoodfacts.org/api/v2/product/8906116954805.json: 200 {"code":"8906116954805","product":{"code":"8906116954805"},"status":1,"status_verbose":"product found"}
+INFO world.openfoodfacts.org/cgi/search.pl: 503 <!DOCTYPE html> <html lang="en"> <head> <meta charset="UTF-8"> <meta name="viewport" content="width=device-width, initial-scale=1.0"> <title>Page accessible to users with
+INFO search.openfoodfacts.org/search: 200 {"hits":[{"code":"5060245600507","_score":7.776155},{"code":"3770019845189","_score":7.524028},{"code":"5060727120967","_score":6.972074}],"aggregations":null,"facets":{}
+INFO search.openfoodfacts.org/search: 200 {"hits":[{"code":"8906116954805","_score":13.69628}],"aggregations":null,"facets":{},"charts":{},"page":1,"page_size":2,"page_count":1,"debug":null,"took":3,"timed_out":f
+PASS live brand search works: 4 products; Online brands / Muscleblaze Biozyme Whey Muscleblaze Sourced / 1 serving, 38.5 g: 149 kcal, 25 g protein
+PASS back closes the food sheet
+PASS food is logged with its calories
+PASS restaurant style adds 106 kcal
+INFO BarcodeDetector in this WebView: aztec code_128 code_39 code_93 codabar data_matrix ean_13 ean_8 itf pdf417 qr_code upc_a upc_e
+PASS the camera starts once it is allowed
+PASS closing the scanner turns the camera off: true then false
+INFO video closed, pictures read 2
+PASS a scanned packet opens from the offline pack
+PASS a weigh-in is saved
+PASS the security policy is in force
+PASS back returns to the Atlas
+PASS back on the Atlas leaves the app
+PASS no sideways scroll in landscape
+PASS no sideways scroll with large text
+PASS no page errors
+PASS screen may sleep outside a workout
+PASS screen stays on in a workout
+PASS the switch lets it sleep
+PASS the switch keeps it on again
+PASS screen may sleep after leaving the workout
+PASS release build opens: 10290 ms, slowed by this check
+PASS no crashes or freezes
