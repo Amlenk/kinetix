@@ -159,7 +159,7 @@ try {
     log.push(`INFO first paint ${await again.evaluate(() => Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? -1))} ms after the page starts loading`);
     await again.getByRole('link', { name: /My Week/ }).click();
     await b2('Resume workout').click(); await wait(600);
-    check('workout survives a restart', (await again.getByRole('checkbox', { name: 'Set 1 done' }).first().getAttribute('aria-checked')) === 'true');
+    check('workout survives a restart', (await again.getByRole('checkbox', { name: 'Warm-up done' }).first().getAttribute('aria-checked')) === 'true');
     await b2('Finish workout').click(); await wait(800);
     const sessions = () => again.evaluate(() => JSON.parse(localStorage.getItem('kinetix:sessions') ?? '[]').length);
     check('workout is logged', (await sessions()) === 1);
@@ -263,6 +263,8 @@ try {
   failed++;
   log.push(`FAIL stopped early: ${e.message.slice(0, 600)}`);
   await shot('stopped').catch(() => {});
+  writeFileSync(`shots/${sdk}-crash.txt`, adb('logcat', '-d', '-b', 'crash'));
+  writeFileSync(`shots/${sdk}-log.txt`, execFileSync('adb', ['logcat', '-d', '-b', 'main,system,events', '-v', 'time', '-t', '6000'], { encoding: 'utf8', maxBuffer: 5e7 }));
 }
 writeFileSync(`shots/${sdk}-results.txt`, `${log.join('\n')}\n`);
 console.log(log.join('\n'));
