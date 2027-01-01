@@ -130,7 +130,10 @@ export const extraOil = (food: FoodItem, grams: number, cook?: Cooking) => (cook
 export function cooked(food: FoodItem, grams: number, cook?: Cooking): Nutrition {
   const n = portion(food, grams);
   const oil = extraOil(food, grams, cook);
-  return { ...n, kcal: Math.max(0, n.kcal + oil * OIL_KCAL), fat: Math.max(0, n.fat + oil) };
+  if (oil === 0) return n;
+  // Ghee and sunflower oil differ about fivefold in saturated fat, so that line is left out rather than guessed.
+  const { satFat: _unknown, ...rest } = n;
+  return { ...rest, kcal: Math.max(0, n.kcal + oil * OIL_KCAL), fat: Math.max(0, n.fat + oil) };
 }
 export const cookText = (cook?: Cooking) =>
   isStandard(cook) ? '' : [cook!.style === 'low' ? 'low oil' : cook!.style === 'rich' ? 'rich' : '', cook!.tsp ? `+${cook!.tsp} tsp oil` : ''].filter(Boolean).join(', ');

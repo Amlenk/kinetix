@@ -557,6 +557,10 @@ describe('cooking style', () => {
         expect(low.kcal).toBeLessThan(portion(f, s.grams).kcal);
       }
   });
+  it('leaves out saturated fat once the oil changes, because the kind of oil is unknown', () => {
+    expect(cooked(dish, 150, { style: 'rich', tsp: 0 }).satFat).toBeUndefined();
+    expect(cooked(dish, 150, { style: 'standard', tsp: 0 }).satFat).toBe(portion(dish, 150).satFat);
+  });
   it('applies to estimated dishes only', () => {
     for (const f of BASIC_FOODS.filter(hasStyles)) expect(f.id.startsWith('d:'), f.name).toBe(true);
     expect(extraOil(BASIC_FOODS.find((f) => !hasStyles(f))!, 100, { style: 'rich', tsp: 2 })).toBe(0);

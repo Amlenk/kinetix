@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import type { FoodItem, Nutrition, Serving } from '../../data/types';
 import { newId } from '../../lib/generator';
-import { cooked, defaultGrams, hasStyles, looksOff, STANDARD, toEntry } from '../../lib/foods';
+import { cooked, defaultGrams, hasStyles, isStandard, looksOff, STANDARD, toEntry } from '../../lib/foods';
 import { entryKcal, kcalOf, sumDay, targetsFor } from '../../lib/nutrition';
 import { formatDate, today } from '../../lib/dates';
 import { round } from '../../lib/units';
@@ -52,6 +52,8 @@ function Amount({ sheet }: { sheet: Extract<FoodSheetState, { kind: 'food' }> })
   const setCount = (n: number) => setGrams(Math.min(5000, Math.max(byWeight ? 1 : 0.25, n) * serving.grams));
   const [cook, setCook] = useState(sheet.cook ?? STANDARD);
   const n = cooked(food, grams, cook);
+  // The same cooking, so the two columns always describe one dish.
+  const per = isStandard(cook) || !(grams > 0) ? food.per100 : { ...food.per100, kcal: (n.kcal * 100) / grams, fat: (n.fat * 100) / grams };
   const profile = useData((s) => s.profile);
   const log = useData((s) => s.foodLog);
   const logDate = useUi((s) => s.logDate);
@@ -94,11 +96,11 @@ function Amount({ sheet }: { sheet: Extract<FoodSheetState, { kind: 'food' }> })
         <table className="mt-6 w-full text-sm">
           <thead className="text-muted"><tr><th className="pb-1.5 text-left font-normal">Nutrition</th><th className="pb-1.5 text-right font-normal">This amount</th><th className="pb-1.5 text-right font-normal">{food.noWeight ? 'Per serving' : `Per 100 ${food.unit}`}</th></tr></thead>
           <tbody className="num">
-            <Line name="Calories" a={n.kcal} b={food.per100.kcal} unit="kcal" />
-            <Line name="Protein" a={n.protein} b={food.per100.protein} />
-            <Line name="Carbs" a={n.carbs} b={food.per100.carbs} />
-            <Line name="Fat" a={n.fat} b={food.per100.fat} />
-            {MORE.map(([key, name]) => food.per100[key] !== undefined && <Line key={key} name={name} a={n[key]!} b={food.per100[key]!} />)}
+            <Line name="Calories" a={n.kcal} b={per.kcal} unit="kcal" />
+            <Line name="Protein" a={n.protein} b={per.protein} />
+            <Line name="Carbs" a={n.carbs} b={per.carbs} />
+            <Line name="Fat" a={n.fat} b={per.fat} />
+            {MORE.map(([key, name]) => n[key] !== undefined && <Line key={key} name={name} a={n[key]!} b={food.per100[key]!} />)}
           </tbody>
         </table>
 
