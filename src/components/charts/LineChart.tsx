@@ -15,6 +15,8 @@ export interface LinePoint {
   label: string;
   value: number;
   detail: string;
+  /** A single reading behind the line, drawn as a loose dot. */
+  raw?: number;
 }
 
 const HEIGHT = 260;
@@ -23,7 +25,8 @@ const PAD = { top: 16, right: 16, bottom: 30, left: 46 };
 export function LineChart({ points, unit, name }: { points: LinePoint[]; unit: string; name: string }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [active, setActive] = useState<number | null>(null);
-  const values = points.map((p) => p.value);
+  const values = points.flatMap((p) => (p.raw === undefined ? [p.value] : [p.value, p.raw]));
+  const loose = points.some((p) => p.raw !== undefined);
   const spread = Math.max(...values) - Math.min(...values) || Math.max(...values) * 0.1 || 1;
   const ticks = niceTicks(Math.max(0, Math.min(...values) - spread * 0.15), Math.max(...values) + spread * 0.1);
   const lo = ticks[0]!;
@@ -52,8 +55,9 @@ export function LineChart({ points, unit, name }: { points: LinePoint[]; unit: s
         <svg width={width} height={HEIGHT} role="img" tabIndex={0} aria-label={`${name}, from ${points[0]!.detail} on ${points[0]!.label} to ${points[points.length - 1]!.detail} on ${points[points.length - 1]!.label}. Use the arrow keys to read each point.`} onPointerMove={track} onPointerDown={track} onPointerLeave={() => setActive(null)} onKeyDown={onKeyDown} onBlur={() => setActive(null)} className="block touch-pan-y">
           {ticks.map((t) => <g key={t}><line x1={PAD.left} x2={width - PAD.right} y1={y(t)} y2={y(t)} stroke="#2a2a2d" /><text x={PAD.left - 8} y={y(t) + 4} textAnchor="end" className="num fill-muted text-xs">{t}</text></g>)}
           {points.map((p, i) => i % every === 0 && <text key={p.label + i} x={x(i)} y={HEIGHT - 8} textAnchor={i === 0 ? 'start' : 'middle'} className="fill-muted text-xs">{p.label}</text>)}
+          {points.map((p, i) => p.raw !== undefined && <circle key={`raw-${i}`} cx={x(i)} cy={y(p.raw)} r="2.5" fill="#8e8e93" />)}
           <path d={path} fill="none" stroke="#ff4d4d" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-          {points.length < 28 && points.map((p, i) => <circle key={i} cx={x(i)} cy={y(p.value)} r="3" fill="#ff4d4d" stroke="#18181a" strokeWidth="2" />)}
+          {points.length < 28 && !loose && points.map((p, i) => <circle key={i} cx={x(i)} cy={y(p.value)} r="3" fill="#ff4d4d" stroke="#18181a" strokeWidth="2" />)}
           {active !== null && shown && <><line x1={x(active)} x2={x(active)} y1={PAD.top} y2={HEIGHT - PAD.bottom} stroke="#8e8e93" strokeOpacity="0.6" /><circle cx={x(active)} cy={y(shown.value)} r="5.5" fill="#ff4d4d" stroke="#f5f5f5" strokeWidth="2" /></>}
         </svg>
       )}

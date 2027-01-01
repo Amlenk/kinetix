@@ -6,20 +6,23 @@ import { FIGURES } from '../data/figure';
 import { foodById, FOODS, MEALS, mealById } from '../data/meals';
 import { MOTIONS } from '../data/motions';
 import { MUSCLES, muscleById } from '../data/muscles';
-import { SPLITS } from '../data/splits';
-import { DAYS } from '../data/types';
+import { SPLITS, type Split } from '../data/splits';
+import { DAYS, type FoodLogEntry, type LoggedSet, type Session } from '../data/types';
 import { exportBackup, parseBackup } from '../lib/backup';
 import { isBarcode, readProduct } from '../lib/brands';
-import { dayName, toDateKey, weekStart } from '../lib/dates';
-import { amountText, BASIC_FOODS, findFood, foodFromEntry, loadUsda, looksOff, nearly, portion, searchFoods, toEntry } from '../lib/foods';
+import { addDays, dayName, toDateKey, weekStart } from '../lib/dates';
+import { amountText, BASIC_FOODS, cooked, cookText, extraOil, findFood, hasStyles, styleOil, foodFromEntry, loadUsda, looksOff, nearly, portion, searchFoods, toEntry } from '../lib/foods';
 import { generateWeek } from '../lib/generator';
 import { BONE, skeletonAt } from '../lib/kinematics';
 import { ACTIVITY, kcalOf, restingKcal, scaleMeal, sumDay, targetsFor, totalMacros } from '../lib/nutrition';
 import { search } from '../lib/search';
-import { bandOf, e1rmHistory, epley, tonnage, weeklyTonnage, weeklyVolume, weekStreak } from '../lib/training';
+import { bandOf, bestE1rm, e1rmHistory, epley, lastSets, tonnage, volumeParts, volumeSum, weeklyTonnage, weeklyVolume, weekStreak } from '../lib/training';
 import { cmToFeet, feetToCm, fromUnit, toUnit, weightText } from '../lib/units';
-import { data, DEFAULT_PROFILE } from '../state/data';
-import { isVisible } from '../state/ui';
+import { shareBackup } from '../lib/share';
+import { effectiveDays, observedTdee, weeklyChange, weightTrend } from '../lib/weight';
+import { addSetTo, aimText, copyAbove, fillFromLast, ghosts, newLiveExercise, patchSet, stepWeight, swapChoices, swapExercise, toEntries, toggleDone, toggleWarmup, type LiveWorkout } from '../lib/workout';
+import { backupDue, copyDay, data, DEFAULT_PROFILE, logWeight, markBackedUp } from '../state/data';
+import { editLive, finishWorkout, isVisible, live, startWorkout } from '../state/ui';
 
 const unique = (ids: string[]) => new Set(ids).size === ids.length;
 
@@ -321,5 +324,331 @@ describe('packaged brands', () => {
     expect(opened.ok && opened.data.myFoods).toEqual([]);
     old.data.myFoods = [{ id: 1 }];
     expect(parseBackup(JSON.stringify(old)).ok).toBe(false);
+  });
+});
+
+/* Version 2 --------------------------------------------------------------- */
+
+const week = (split: Split) => generateWeek({ days: split.days, equipment: 'full', level: 2 });
+const session = (date: string, sets: LoggedSet[], exerciseId = 'barbell-bench-press'): Session => ({ id: date, date, title: 'Push', seconds: 60, entries: [{ exerciseId, sets }] });
+const workout = (exerciseId = 'barbell-bench-press', sets = 3): LiveWorkout => ({ title: 'Push', startedAt: 0, exercises: [{ ...newLiveExercise(exerciseId, sets, 8), uid: 'a' }] });
+
+describe('warm-up sets', () => {
+  const warm: LoggedSet = { kg: 200, reps: 10, warmup: true };
+  it('never count towards tonnage, estimated maxes or last time', () => {
+    const s = session('2026-12-28', [warm, { kg: 60, reps: 8 }]);
+    expect(tonnage(s)).toBe(480);
+    expect(bestE1rm(s.entries[0]!.sets)).toBeCloseTo(epley(60, 8));
+    expect(e1rmHistory([s], 'barbell-bench-press')[0]!.value).toBeCloseTo(epley(60, 8));
+    expect(lastSets([s], 'barbell-bench-press')).toEqual([{ kg: 60, reps: 8 }]);
+  });
+  it('are skipped when a later day has nothing else', () => {
+    const list = [session('2026-12-20', [{ kg: 60, reps: 8 }]), session('2026-12-28', [warm])];
+    expect(lastSets(list, 'barbell-bench-press')).toEqual([{ kg: 60, reps: 8 }]);
+    expect(e1rmHistory(list, 'barbell-bench-press')).toHaveLength(1);
+  });
+  it('are saved with their mark, and toggle back off cleanly', () => {
+    let w = toggleWarmup(patchSet(workout(), 'a', 0, { kg: 20, reps: 10 }), 'a', 0);
+    w = toggleDone(w, 'a', 0, null);
+    expect(toEntries(w)[0]!.sets).toEqual([{ kg: 20, reps: 10, warmup: true }]);
+    expect(toEntries(toggleWarmup(w, 'a', 0))[0]!.sets).toEqual([{ kg: 20, reps: 10 }]);
+  });
+  it('cannot change the heatmap, which reads planned sets', () => {
+    data.set({ plan: week(SPLITS[0]!) });
+    const before = JSON.stringify(weeklyVolume(data.get().plan));
+    startWorkout('Mon');
+    const uid = live.get().workout!.exercises[0]!.uid;
+    editLive((w) => toggleDone(toggleWarmup(addSetTo(w, uid), uid, 0), uid, 0, null));
+    expect(finishWorkout()).toBe(true);
+    expect(JSON.stringify(weeklyVolume(data.get().plan))).toBe(before);
+    data.set({ sessions: [] });
+  });
+});
+
+describe('ghost values', () => {
+  const last = [{ kg: 60, reps: 8 }, { kg: 55, reps: 10 }];
+  it('line up with working sets, and repeat the last one', () => {
+    const w = toggleWarmup(workout('barbell-bench-press', 4), 'a', 0);
+    expect(ghosts(w.exercises[0]!, last).slice(1)).toEqual([last[0], last[1], last[1]]);
+    expect(ghosts(w.exercises[0]!, null)[1]).toEqual({ kg: 0, reps: 8 });
+  });
+  it('are accepted by ticking, but never overwrite what was typed', () => {
+    const w = toggleDone(patchSet(workout(), 'a', 0, { kg: 62.5 }), 'a', 0, last);
+    expect(w.exercises[0]!.sets[0]).toEqual({ kg: 62.5, reps: 8, done: true });
+  });
+  it('fill open sets, and copy from the set above', () => {
+    const filled = fillFromLast(toggleDone(patchSet(workout(), 'a', 0, { kg: 70, reps: 5 }), 'a', 0, last), 'a', last);
+    expect(filled.exercises[0]!.sets.map((s) => s.kg)).toEqual([70, 55, 55]);
+    const copied = copyAbove(toggleDone(patchSet(workout(), 'a', 0, { kg: 70, reps: 5 }), 'a', 0, last), 'a', last);
+    expect(copied.exercises[0]!.sets[1]).toMatchObject({ kg: 70, reps: 5, done: false });
+  });
+  it('suggest one more rep, and a plate jump only when it is small enough', () => {
+    const x = { timed: false };
+    expect(aimText([{ kg: 60, reps: 8 }], x, 'kg')).toBe('Last: 60 kg × 8 • Aim: 9 reps or 62.5 kg');
+    expect(aimText([{ kg: 8, reps: 12 }], x, 'kg')).toBe('Last: 8 kg × 12 • Aim: 13 reps');
+    expect(aimText([{ kg: 0, reps: 12 }], x, 'kg')).toBe('Last: 12 reps • Aim: 13 reps');
+    expect(aimText([{ kg: 0, reps: 40 }], { timed: true }, 'kg')).toBe('Last: 40s • Aim: 45s');
+    expect(aimText([{ kg: fromUnit(135, 'lbs'), reps: 5 }], x, 'lbs')).toBe('Last: 135 lbs × 5 • Aim: 6 reps or 140 lbs');
+    expect(aimText(null, x, 'kg')).toBeNull();
+  });
+  it('steps by one plate jump and stops at zero', () => {
+    expect(stepWeight(60, 1, 'kg')).toBe(62.5);
+    expect(stepWeight(1, -1, 'kg')).toBe(0);
+    expect(toUnit(stepWeight(fromUnit(135, 'lbs'), 1, 'lbs'), 'lbs')).toBeCloseTo(140);
+  });
+});
+
+describe('swaps', () => {
+  it('offer the built-in swap first, then two or three for the same muscle', () => {
+    for (const x of EXERCISES) {
+      const list = swapChoices(x.id);
+      expect(list[0]!.id, x.id).toBe(x.swap.id);
+      expect(list.length, x.id).toBeGreaterThanOrEqual(3);
+      expect(list.length).toBeLessThanOrEqual(4);
+      expect(unique(list.map((c) => c.id)) && !list.some((c) => c.id === x.id), x.id).toBe(true);
+      for (const c of list.slice(1)) expect(exerciseById.get(c.id)!.muscle, `${x.id} -> ${c.id}`).toBe(x.muscle);
+    }
+  });
+  it('leave out what is already in the workout', () => {
+    const [first, second] = swapChoices('barbell-bench-press');
+    const ids = swapChoices('barbell-bench-press', [first!.id, second!.id]).map((c) => c.id);
+    expect(ids).not.toContain(first!.id);
+    expect(ids).not.toContain(second!.id);
+  });
+  it('change this workout only, never My Week', () => {
+    data.set({ plan: week(SPLITS[0]!) });
+    const plan = data.get().plan;
+    const before = JSON.stringify(plan);
+    startWorkout('Mon');
+    const first = live.get().workout!.exercises[0]!;
+    const to = swapChoices(first.exerciseId)[0]!.id;
+    editLive((w) => swapExercise(w, first.uid, to));
+    expect(live.get().workout!.exercises[0]!.exerciseId).toBe(to);
+    expect(data.get().plan).toBe(plan);
+    expect(JSON.stringify(data.get().plan)).toBe(before);
+    live.set({ workout: null, open: false });
+  });
+  it('keep finished sets on the exercise they were done on', () => {
+    const w = swapExercise(toggleDone(patchSet(workout(), 'a', 0, { kg: 60 }), 'a', 0, null), 'a', swapChoices('barbell-bench-press')[0]!.id);
+    expect(w.exercises.map((e) => [e.exerciseId, e.sets.length])).toEqual([['barbell-bench-press', 1], [swapChoices('barbell-bench-press')[0]!.id, 2]]);
+  });
+});
+
+describe('heatmap breakdown', () => {
+  it('adds up to the score it explains, for every muscle and split', () => {
+    for (const split of SPLITS) {
+      const plan = week(split);
+      const volume = weeklyVolume(plan);
+      for (const m of MUSCLES) expect(volumeParts(plan, m.id).reduce((n, p) => n + p.sets * p.factor, 0), `${split.id} ${m.id}`).toBe(volume[m.id]);
+    }
+  });
+  it('writes out the sum', () => {
+    const part = { days: [], exerciseId: '' };
+    expect(volumeSum([{ ...part, name: 'Bench', sets: 4, factor: 1 }, { ...part, name: 'Dips', sets: 4, factor: 0.5 }])).toBe('6 sets = Bench (4) + Dips (4 × 0.5 helper)');
+  });
+});
+
+describe('weight trend and observed TDEE', () => {
+  const now = '2027-03-01';
+  const food = (date: string, kcal: number): FoodLogEntry => ({ id: date, date, name: 'Day', detail: '', kcal, protein: 0, carbs: 0, fat: 0 });
+  /** Someone who burns `burn` and eats `eat`, weighed and logged every day before today. */
+  const person = (days: number, eat: number, burn: number, before = 0) => {
+    const total = days + before;
+    const at = (i: number) => addDays(now, i - total);
+    return {
+      weights: Array.from({ length: total }, (_, i) => ({ date: at(i), kg: 80 + (i * (eat - burn)) / 7700 })),
+      log: Array.from({ length: days }, (_, i) => food(at(before + i), eat)),
+    };
+  };
+
+  it('follows the formula by hand', () => {
+    const t = weightTrend([{ date: '2027-01-01', kg: 80 }, { date: '2027-01-02', kg: 81 }, { date: '2027-01-03', kg: 79 }]);
+    expect(t.map((p) => p.trend)).toEqual([80, 80.25, 79.9375]);
+  });
+  it('fills missed days with a straight line', () => {
+    const t = weightTrend([{ date: '2027-01-01', kg: 80 }, { date: '2027-01-03', kg: 82 }]);
+    expect(t.map((p) => [p.date, p.kg])).toEqual([['2027-01-01', 80], ['2027-01-02', undefined], ['2027-01-03', 82]]);
+    expect(t.map((p) => p.trend)).toEqual([80, 80.25, 80.6875]);
+  });
+  it('corrects for the lag of a young trend', () => {
+    expect(effectiveDays(0, 13)).toBeCloseTo(13 - 3 * (1 - 0.75 ** 13));
+    expect(effectiveDays(1000, 13)).toBeCloseTo(13);
+    const t = weightTrend(person(20, 2000, 2550).weights);
+    expect(weeklyChange(t)).toBeCloseTo((-550 / 7700) * 7, 6);
+    expect(weeklyChange(t.slice(0, 7))).toBeNull();
+  });
+  it('recovers a known burn, with and without earlier weigh-ins', () => {
+    for (const before of [0, 5, 60])
+      for (const [eat, burn] of [[2000, 2500], [3000, 2700], [2400, 2400]] as const) {
+        const { weights, log } = person(14, eat, burn, before);
+        const o = observedTdee(weights, log, 1700, now);
+        expect(o.ready && o.tdee, `${before} ${eat} ${burn}`).toBeCloseTo(burn, 4);
+        expect(o.ready && o.believable).toBe(true);
+      }
+  });
+  it('waits for 14 full days, and ignores today and half-logged days', () => {
+    const { weights, log } = person(13, 2000, 2500);
+    const today = [{ date: now, kg: 70 }];
+    expect(observedTdee([...weights, ...today], [...log, food(now, 2000)], 1700, now)).toEqual({ ready: false, days: 13 });
+    const full = person(14, 2000, 2500);
+    full.log[5] = food(full.log[5]!.date, 300);
+    expect(observedTdee(full.weights, full.log, 1700, now)).toEqual({ ready: false, days: 13 });
+  });
+  it('looks back further as data builds up, and ignores thinly logged stretches', () => {
+    const { weights, log } = person(40, 2000, 2500);
+    const o = observedTdee(weights, log, 1700, now);
+    expect(o.ready && [o.days, o.from]).toEqual([28, addDays(now, -28)]);
+    const thin = observedTdee(weights, log.filter((_, i) => i % 2 === 0), 1700, now);
+    expect(thin.ready).toBe(false);
+  });
+  it('gives a range that holds at least about four times in five', () => {
+    let seed = 7;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const normal = () => Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
+    for (const [days, before] of [[14, 0], [14, 30], [28, 0]] as const)
+      for (const kg of [0.3, 0.8]) {
+        let inside = 0;
+        for (let run = 0; run < 400; run++) {
+          const { weights, log } = person(days, 2000, 2500, before);
+          let water = 0; // Water carries over from one day to the next.
+          const noisy = weights.map((w) => ({ ...w, kg: w.kg + (water = water / 2 + normal() * kg * Math.sqrt(0.75)) }));
+          const o = observedTdee(noisy, log, 1500, now);
+          if (o.ready && Math.abs(o.tdee - 2500) <= o.margin) inside++;
+        }
+        expect(inside / 400, `${days} ${before} ${kg}`).toBeGreaterThan(0.76);
+        expect(inside / 400, `${days} ${before} ${kg}`).toBeLessThan(0.97);
+      }
+  });
+  it('flags an answer no body could have', () => {
+    const { weights, log } = person(14, 1000, 1000);
+    const o = observedTdee(weights, log, 1700, now);
+    expect(o.ready && o.believable).toBe(false);
+  });
+  it('replaces the formula only while it is set', () => {
+    const p = { ...DEFAULT_PROFILE, goal: -500 };
+    expect(targetsFor({ ...p, maintenance: 2600 }).maintenance).toBe(2600);
+    expect(targetsFor(p).maintenance).toBeCloseTo(restingKcal(p) * p.activity);
+  });
+  it('keeps one weigh-in a day', () => {
+    data.set({ weights: [] });
+    logWeight(80, '2027-01-02');
+    logWeight(81, '2027-01-01');
+    logWeight(79, '2027-01-02');
+    expect(data.get().weights).toEqual([{ date: '2027-01-01', kg: 81 }, { date: '2027-01-02', kg: 79 }]);
+    data.set({ weights: [] });
+  });
+});
+
+describe('cooking style', () => {
+  const dish = BASIC_FOODS.find((f) => f.name === 'Butter chicken')!;
+  it('moves one katori by exactly the stated oil', () => {
+    const g = dish.servings[0]!.grams;
+    expect(g).toBe(150);
+    expect(styleOil(dish, g, 'rich')).toBeCloseTo(12);
+    expect(cooked(dish, g, { style: 'rich', tsp: 0 }).kcal - portion(dish, g).kcal).toBeCloseTo(12 * 8.84);
+    expect(cooked(dish, g, { style: 'standard', tsp: 1 }).kcal - portion(dish, g).kcal).toBeCloseTo(39.8, 1);
+  });
+  it('never takes out more oil than the recipe has, and never goes below zero', () => {
+    for (const f of BASIC_FOODS.filter(hasStyles))
+      for (const s of f.servings) {
+        const low = cooked(f, s.grams, { style: 'low', tsp: 0 });
+        expect(-styleOil(f, s.grams, 'low'), f.name).toBeLessThanOrEqual((f.addedFat! * s.grams) / 100 + 1e-9);
+        expect(Math.min(low.kcal, low.fat), f.name).toBeGreaterThanOrEqual(0);
+        expect(low.kcal).toBeLessThan(portion(f, s.grams).kcal);
+      }
+  });
+  it('applies to estimated dishes only', () => {
+    for (const f of BASIC_FOODS.filter(hasStyles)) expect(f.id.startsWith('d:'), f.name).toBe(true);
+    expect(extraOil(BASIC_FOODS.find((f) => !hasStyles(f))!, 100, { style: 'rich', tsp: 2 })).toBe(0);
+  });
+  it('is written in the log and survives reopening', () => {
+    const cook = { style: 'rich', tsp: 2 } as const;
+    const e = toEntry(dish, 150, dish.servings[0], cook);
+    expect(e.cook).toEqual(cook);
+    expect(e.detail).toContain('rich, +2 tsp oil');
+    expect(toEntry(dish, 150)).not.toHaveProperty('cook');
+    expect(cookText({ style: 'low', tsp: 0 })).toBe('low oil');
+  });
+});
+
+describe('copying and reminders', () => {
+  it('copies a day once, and undoes it', () => {
+    const entry = (id: string, date: string): FoodLogEntry => ({ id, date, name: id, detail: '', protein: 1, carbs: 1, fat: 1 });
+    data.set({ foodLog: [entry('a', '2027-01-01'), entry('b', '2027-01-01'), entry('c', '2027-01-02')] });
+    const undo = copyDay('2027-01-01', '2027-01-02');
+    const log = data.get().foodLog;
+    expect(log.filter((e) => e.date === '2027-01-02').map((e) => e.name)).toEqual(['c', 'a', 'b']);
+    expect(unique(log.map((e) => e.id))).toBe(true);
+    undo();
+    expect(data.get().foodLog).toHaveLength(3);
+    data.set({ foodLog: [] });
+  });
+  it('reminds after every ten of your own sessions', () => {
+    const own = (n: number) => Array.from({ length: n }, (_, i) => ({ ...session('2027-01-01', [{ kg: 1, reps: 1 }]), id: `s${i}` }));
+    data.set({ sessions: [...own(9), { ...own(1)[0]!, id: 'demo', demo: true }] });
+    expect(backupDue(data.get())).toBe(false);
+    data.set({ sessions: own(10) });
+    expect(backupDue(data.get())).toBe(true);
+    markBackedUp();
+    expect(backupDue(data.get())).toBe(false);
+    data.set({ sessions: own(20) });
+    expect(backupDue(data.get())).toBe(true);
+    data.set({ sessions: [], settings: { ...data.get().settings, backedUp: 0 } });
+  });
+  it('shares a file where the phone allows it, and says so where it does not', async () => {
+    const sent: string[] = [];
+    const nav = (types: string[], fail?: DOMException) => ({
+      canShare: ({ files }: { files: File[] }) => types.includes(files[0]!.type),
+      share: async ({ files }: { files: File[] }) => { if (fail) throw fail; sent.push(files[0]!.name); },
+    });
+    expect(await shareBackup('{}', 'k.json', nav(['application/json', 'text/plain']))).toBe('shared');
+    expect(await shareBackup('{}', 'k.json', nav(['text/plain']))).toBe('shared');
+    expect(sent).toEqual(['k.json', 'k.txt']);
+    expect(await shareBackup('{}', 'k.json', nav([]))).toBe('unavailable');
+    expect(await shareBackup('{}', 'k.json', {})).toBe('unavailable');
+    expect(await shareBackup('{}', 'k.json', nav(['text/plain'], new DOMException('', 'AbortError')))).toBe('cancelled');
+    expect(await shareBackup('{}', 'k.json', nav(['text/plain'], new DOMException('', 'NotAllowedError')))).toBe('unavailable');
+  });
+});
+
+describe('moving from 1.1.1 to 2', () => {
+  /** Written the way 1.1.1 wrote it: no weigh-ins, combos, backedUp or maintenance. */
+  const old = () => {
+    const { backedUp: _b, ...settings } = data.get().settings;
+    return {
+      app: 'kinetix', version: 1, exportedAt: '2026-12-31T00:00:00.000Z',
+      data: {
+        settings, plan: week(SPLITS[0]!), profile: DEFAULT_PROFILE,
+        sessions: [session('2026-12-30', [{ kg: 60, reps: 8 }, { kg: 60, reps: 7 }])],
+        foodLog: [toEntry(BASIC_FOODS[0]!, 100)].map((e) => ({ ...e, id: 'x', date: '2026-12-30' })),
+        myFoods: [{ ...BASIC_FOODS[0]!, id: 'mine:1', source: 'mine' }],
+      },
+    };
+  };
+  it('loads a 1.1.1 backup with nothing lost', () => {
+    const file = old();
+    const r = parseBackup(JSON.stringify(file));
+    if (!r.ok) throw new Error(r.reason);
+    const { settings, weights, combos, ...rest } = r.data;
+    const { settings: s1, ...rest1 } = file.data;
+    expect(rest).toEqual(JSON.parse(JSON.stringify(rest1)));
+    expect(settings).toEqual({ ...s1, backedUp: 0 });
+    expect([weights, combos]).toEqual([[], []]);
+  });
+  it('round-trips everything that is new', () => {
+    const base = parseBackup(JSON.stringify(old()));
+    if (!base.ok) throw new Error(base.reason);
+    const item = toEntry(BASIC_FOODS.find(hasStyles)!, 150, undefined, { style: 'low', tsp: 1 });
+    const full = { ...base.data, profile: { ...DEFAULT_PROFILE, maintenance: 2500 }, weights: [{ date: '2027-01-01', kg: 80 }], combos: [{ id: 'c', name: 'Breakfast', items: [item] }], sessions: [session('2027-01-01', [{ kg: 20, reps: 10, warmup: true }])] };
+    const again = parseBackup(exportBackup(full));
+    expect(again).toEqual({ ok: true, data: JSON.parse(JSON.stringify(full)) });
+  });
+  it('rejects damaged new parts and files from the future', () => {
+    const bad = (patch: object) => parseBackup(JSON.stringify({ ...old(), version: 2, data: { ...old().data, ...patch } })).ok;
+    expect(bad({})).toBe(true);
+    expect(bad({ weights: [{ date: '2027-01-01', kg: 5 }] })).toBe(false);
+    expect(bad({ weights: [{ date: '2027-01-01', kg: 80 }, { date: '2027-01-01', kg: 81 }] })).toBe(false);
+    expect(bad({ combos: [{ id: 'c', name: 'Empty', items: [] }] })).toBe(false);
+    expect(parseBackup(JSON.stringify({ ...old(), version: 3 })).ok).toBe(false);
   });
 });

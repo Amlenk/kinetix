@@ -1,11 +1,11 @@
 import BASICS from '../data/foods.json';
-import type { FoodItem, FoodLogEntry, Nutrition, Serving } from '../data/types';
+import type { Cooking, CookStyle, FoodItem, FoodLogEntry, Nutrition, Serving } from '../data/types';
 import { kcalOf } from './nutrition';
 import { round } from './units';
 
 type Value = number | null;
 type UsdaRow = [id: string, name: string, kcal: number, protein: Value, carbs: Value, fat: Value, fiber: Value, sugar: Value, satFat: Value, salt: Value];
-type BasicRow = [id: string, name: string, also: string, kcal: number, protein: Value, carbs: Value, fat: Value, fiber: Value, sugar: Value, satFat: Value, salt: Value, servings: [string, number][], unit: 'g' | 'ml'];
+type BasicRow = [id: string, name: string, also: string, kcal: number, protein: Value, carbs: Value, fat: Value, fiber: Value, sugar: Value, satFat: Value, salt: Value, servings: [string, number][], unit: 'g' | 'ml', addedFat?: number];
 
 const nutrition = (v: Value[]): Nutrition => {
   const [kcal, protein, carbs, fat, fiber, sugar, satFat, salt] = v;
@@ -27,7 +27,7 @@ const index = (food: FoodItem, also = ''): Indexed => ({ food, title: plain(food
 
 /** Everyday foods and dishes, always ready. */
 const basics = (BASICS as unknown as BasicRow[]).map(([id, name, also, ...rest]) =>
-  index({ id, name, per100: nutrition(rest.slice(0, 8) as Value[]), servings: (rest[8] as [string, number][]).map(([label, grams]) => ({ label, grams })), unit: rest[9] as 'g' | 'ml', source: 'basic' }, also));
+  index({ id, name, per100: nutrition(rest.slice(0, 8) as Value[]), servings: (rest[8] as [string, number][]).map(([label, grams]) => ({ label, grams })), unit: rest[9] as 'g' | 'ml', source: 'basic', ...(typeof rest[10] === 'number' && { addedFat: rest[10] }) }, also));
 export const BASIC_FOODS = basics.map((b) => b.food);
 
 let usda: Indexed[] = [];
@@ -102,6 +102,39 @@ export function portion({ per100 }: FoodItem, grams: number): Nutrition {
   return n;
 }
 
+/* Cooking style ----------------------------------------------------------- */
+
+/** USDA cooking oil: 884 kcal per 100 g, all of it fat. A teaspoon is 4.5 g, or 40 kcal. */
+const OIL_KCAL = 8.84;
+export const TSP_GRAMS = 4.5;
+/** Oil added or removed for one serving of 150 g, in grams. */
+export const STYLE_OIL: Record<CookStyle, number> = { low: -5, standard: 0, rich: 12 };
+const FULL_SERVING = 150;
+export const STANDARD: Cooking = { style: 'standard', tsp: 0 };
+export const isStandard = (c?: Cooking) => !c || (c.style === 'standard' && c.tsp === 0);
+/** Only estimated dishes cooked in fat have a style to choose. */
+export const hasStyles = (food: FoodItem) => (food.addedFat ?? 0) > 0;
+
+/**
+ * Grams of oil the style adds or removes. Small pieces get a share of the full amount, and "low oil" can never
+ * take out more than the recipe put in.
+ */
+export function styleOil(food: FoodItem, grams: number, style: CookStyle): number {
+  const size = food.servings[0]?.grams ?? 100;
+  const oil = STYLE_OIL[style] * Math.min(1, size / FULL_SERVING) * (grams / size);
+  return Math.max(oil, (-(food.addedFat ?? 0) * grams) / 100);
+}
+export const extraOil = (food: FoodItem, grams: number, cook?: Cooking) => (cook && hasStyles(food) ? styleOil(food, grams, cook.style) + cook.tsp * TSP_GRAMS : 0);
+
+/** A portion with its cooking style worked in. */
+export function cooked(food: FoodItem, grams: number, cook?: Cooking): Nutrition {
+  const n = portion(food, grams);
+  const oil = extraOil(food, grams, cook);
+  return { ...n, kcal: Math.max(0, n.kcal + oil * OIL_KCAL), fat: Math.max(0, n.fat + oil) };
+}
+export const cookText = (cook?: Cooking) =>
+  isStandard(cook) ? '' : [cook!.style === 'low' ? 'low oil' : cook!.style === 'rich' ? 'rich' : '', cook!.tsp ? `+${cook!.tsp} tsp oil` : ''].filter(Boolean).join(', ');
+
 export const defaultGrams = (food: FoodItem) => food.servings[0]?.grams ?? 100;
 
 /** "2 × scoop, 72 g" or "150 g". Matches the largest serving that fits in halves. */
@@ -114,13 +147,13 @@ export function amountText(food: FoodItem, grams: number, serving?: Serving): st
   return food.noWeight ? text : `${text}, ${weight}`;
 }
 
-export function toEntry(food: FoodItem, grams: number, serving?: Serving): Omit<FoodLogEntry, 'id' | 'date'> {
-  const n = portion(food, grams);
+export function toEntry(food: FoodItem, grams: number, serving?: Serving, cook?: Cooking): Omit<FoodLogEntry, 'id' | 'date'> {
+  const n = cooked(food, grams, cook);
   const macros = { protein: round(n.protein, 1), carbs: round(n.carbs, 1), fat: round(n.fat, 1) };
   return {
     name: (food.brand && !food.name.toLowerCase().includes(food.brand.toLowerCase()) ? `${food.brand} ${food.name}` : food.name).slice(0, 120),
-    detail: `${amountText(food, grams, serving)}: ${Math.round(n.protein)} P, ${Math.round(n.carbs)} C, ${Math.round(n.fat)} F`,
-    ...macros, kcal: round(n.kcal, 1), foodId: food.id, grams: round(grams, 2),
+    detail: `${[amountText(food, grams, serving), cookText(cook)].filter(Boolean).join(', ')}: ${Math.round(n.protein)} P, ${Math.round(n.carbs)} C, ${Math.round(n.fat)} F`,
+    ...macros, kcal: round(n.kcal, 1), foodId: food.id, grams: round(grams, 2), ...(!isStandard(cook) && { cook }),
   };
 }
 

@@ -19,12 +19,15 @@ const usda = (key) => {
 const tidy = (v) => v.map((n) => (n === null || n === undefined ? null : Math.round(n * 10) / 10));
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
+const SWEET = /\bsweet\b/;
 const ingredient = (key) => EXTRA[key] ?? usda(INGREDIENTS[key] ?? key);
 const dishes = DISHES.map(([name, also, parts, cooked, servings, unit]) => {
   const total = Array(7).fill(0);
   for (const [key, grams] of Object.entries(parts)) ingredient(key).slice(0, 7).forEach((n, i) => (total[i] += ((n ?? 0) * grams) / 100));
   // Salt is left out: everyone salts to taste.
-  return [`d:${slug(name)}`, name, also, ...tidy(total.map((n) => (n * 100) / cooked)), null, servings, unit ?? 'g'];
+  // Fat that the cook adds, which is what changes between a home and a restaurant version. Sweets and drinks are left alone.
+  const added = SWEET.test(also) || unit ? 0 : ['oil', 'ghee', 'butter'].reduce((sum, k) => sum + (parts[k] ?? 0), 0);
+  return [`d:${slug(name)}`, name, also, ...tidy(total.map((n) => (n * 100) / cooked)), null, servings, unit ?? 'g', ...(added ? tidy([(added * 100) / cooked]) : [])];
 });
 const common = COMMON.map(([key, name, also, servings, unit]) => [`c:${slug(name)}`, name, also, ...tidy(usda(key)), servings, unit ?? 'g']);
 const own = OWN.map(([name, also, v, servings]) => [`c:${slug(name)}`, name, also, ...tidy(v), null, servings, 'g']);

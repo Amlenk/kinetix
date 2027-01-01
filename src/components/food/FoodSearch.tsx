@@ -1,24 +1,26 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import type { FoodItem } from '../../data/types';
+import type { Cooking, FoodItem } from '../../data/types';
 import { formatDate, today } from '../../lib/dates';
 import { isBarcode, searchBrands, type BrandResult } from '../../lib/brands';
-import { amountText, BASIC_FOODS, defaultGrams, findFood, loadUsda, portion, searchFoods, toEntry } from '../../lib/foods';
+import { amountText, BASIC_FOODS, cooked, cookText, defaultGrams, findFood, loadUsda, searchFoods, toEntry } from '../../lib/foods';
 import { sumDay, targetsFor } from '../../lib/nutrition';
 import { data, keepFood, logFood, removeFood, useData } from '../../state/data';
 import { openTab, toast, ui, useUi } from '../../state/ui';
 import { CloseIcon, PlusIcon, SearchIcon } from '../ui';
+import { ComboRow, CopyYesterday, PantryList } from './Pantry';
 
 /** Logs a food to the chosen day, with undo. Brands are kept, so they are there next time without a connection. */
-export function addFood(food: FoodItem, grams: number, serving?: FoodItem['servings'][number]) {
+export function addFood(food: FoodItem, grams: number, serving?: FoodItem['servings'][number], cook?: Cooking) {
   const { logDate } = ui.get();
   if (food.source === 'brand') keepFood(food);
-  logFood(toEntry(food, grams, serving), logDate ?? today());
+  logFood(toEntry(food, grams, serving, cook), logDate ?? today());
   const id = data.get().foodLog.at(-1)!.id;
   toast(`${food.name} added to ${logDate ? formatDate(logDate, { weekday: 'long' }) : 'today'}`, () => removeFood(id));
 }
 
 export function FoodSearch() {
   const mine = useData((s) => s.myFoods);
+  const combos = useData((s) => s.combos);
   const log = useData((s) => s.foodLog);
   const profile = useData((s) => s.profile);
   const logDate = useUi((s) => s.logDate);
@@ -35,19 +37,24 @@ export function FoodSearch() {
   const typed = query.trim();
   // `ready` is listed so results refresh once the long list arrives.
   const hits = useMemo(() => (isBarcode(typed) ? [] : searchFoods(typed, mine)), [typed, mine, ready]);
+  const shelf = new Set(mine.map((f) => f.id));
+  const own = typed ? hits.filter((f) => shelf.has(f.id)) : [...mine].sort((a, b) => Number(b.source === 'mine') - Number(a.source === 'mine'));
+  const rest = hits.filter((f) => !shelf.has(f.id));
+  const sets = combos.filter((c) => !typed || typed.toLowerCase().split(' ').every((w) => `${c.name} ${c.items.map((i) => i.name).join(' ')}`.toLowerCase().includes(w)));
+  const [all, setAll] = useState(false);
+  const shown = all || typed ? own : own.slice(0, 8);
   const recent = useMemo(() => {
     const seen = new Set<string>();
-    const list: { food: FoodItem; grams: number }[] = [];
+    const list: Listed[] = [];
     for (let i = log.length - 1; i >= 0 && list.length < 8; i--) {
-      const { foodId, grams } = log[i]!;
+      const { foodId, grams, cook } = log[i]!;
       if (!foodId || !grams || seen.has(foodId)) continue;
       seen.add(foodId);
       const food = findFood(foodId, mine);
-      if (food) list.push({ food, grams });
+      if (food) list.push({ food, grams, cook });
     }
     return list;
   }, [log, mine, ready]);
-  const own = mine.filter((f) => f.source === 'mine');
 
   const day = logDate ?? today();
   const budget = targetsFor(profile);
@@ -89,6 +96,14 @@ export function FoodSearch() {
           <button type="button" className="pill pill-line shrink-0 px-3" onClick={addOwn}><PlusIcon />Add your own</button>
         </div>
 
+        {!typed && <CopyYesterday date={day} className="mt-4 w-full sm:w-auto" />}
+        {(sets.length > 0 || own.length > 0) && (
+          <PantryList>
+            {sets.map((c) => <ComboRow key={c.id} combo={c} date={day} />)}
+            {shown.map((food) => <Row key={food.id} food={food} />)}
+            {shown.length < own.length && <li><button type="button" className="min-h-11 text-sm font-medium text-muted hover:text-ink" onClick={() => setAll(true)}>Show all {own.length} foods</button></li>}
+          </PantryList>
+        )}
         {typed ? (
           <>
             <div className="mt-3" aria-live="polite">
@@ -102,13 +117,12 @@ export function FoodSearch() {
                 <p className="flex flex-wrap items-center gap-3 text-amber">{result.reason === 'offline' ? 'Brand search needs an internet connection.' : 'The brand database is not answering right now.'}<button type="button" className="pill pill-line" onClick={() => void findBrands()}>Try again</button></p>
               )}
             </div>
-            {hits.length > 0 && <Rows label="Foods" foods={hits.map((food) => ({ food }))} />}
+            {rest.length > 0 && <Rows label="Foods" foods={rest.map((food) => ({ food }))} />}
             {!hits.length && !isBarcode(typed) && <p className="mt-5 text-muted">{ready ? <>Nothing in the built-in list matches “{typed}”.{!current && ' Try the brand search, or add it yourself.'}</> : 'Loading the full list.'}</p>}
           </>
         ) : (
           <>
             {recent.length > 0 && <Rows label="Recent" foods={recent} />}
-            {own.length > 0 && <Rows label="Your foods" foods={own.map((food) => ({ food }))} />}
             {recent.length < 4 && <Rows label="Everyday foods" foods={STARTERS} />}
           </>
         )}
@@ -132,25 +146,31 @@ export function FoodSearch() {
 
 const STARTERS = ['c:boiled-egg', 'd:roti', 'd:steamed-rice', 'd:toor-dal-tadka', 'c:chicken-breast-cooked', 'c:paneer', 'c:whole-milk', 'c:banana'].map((id) => ({ food: BASIC_FOODS.find((f) => f.id === id)! }));
 
-function Rows({ label, foods }: { label: string; foods: { food: FoodItem; grams?: number }[] }) {
+interface Listed {
+  food: FoodItem;
+  grams?: number;
+  /** Carried over from the last time it was logged, so a repeat is exact. */
+  cook?: Cooking;
+}
+
+const Rows = ({ label, foods }: { label: string; foods: Listed[] }) => (
+  <section className="mt-6" aria-label={label}>
+    <h2 className="text-sm text-muted">{label}</h2>
+    <ul className="mt-1 border-t border-line">{foods.map((f) => <Row key={f.food.id} {...f} />)}</ul>
+  </section>
+);
+
+function Row({ food, grams, cook }: Listed) {
+  const amount = grams ?? defaultGrams(food);
+  const n = cooked(food, amount, cook);
+  const text = [amountText(food, amount), cookText(cook)].filter(Boolean).join(', ');
   return (
-    <section className="mt-6" aria-label={label}>
-      <h2 className="text-sm text-muted">{label}</h2>
-      <ul className="mt-1 border-t border-line">
-        {foods.map(({ food, grams }) => {
-          const amount = grams ?? defaultGrams(food);
-          const n = portion(food, amount);
-          return (
-            <li key={food.id} className="flex items-center gap-1 border-b border-line">
-              <button type="button" className="min-w-0 flex-1 py-3 text-left hover:text-coral-text" onClick={() => ui.set({ sheet: { kind: 'food', food, grams: amount } })}>
-                <span className="block font-medium [overflow-wrap:anywhere]">{food.name}{food.brand && <span className="font-normal text-muted"> {food.brand}</span>}{food.source === 'mine' && <>{' '}<span className="ml-1 rounded-md bg-raised px-1.5 py-0.5 text-xs font-medium text-ink">Yours</span></>}</span>
-                <span className="num mt-0.5 block text-sm text-muted">{amountText(food, amount)}: {Math.round(n.kcal)} kcal, {Math.round(n.protein)} g protein</span>
-              </button>
-              <button type="button" aria-label={`Log ${amountText(food, amount)} of ${food.name}`} onClick={() => addFood(food, amount)} className="grid size-11 shrink-0 place-items-center rounded-full border border-edge hover:border-ink"><PlusIcon /></button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <li className="flex items-center gap-1 border-b border-line">
+      <button type="button" className="min-w-0 flex-1 py-3 text-left hover:text-coral-text" onClick={() => ui.set({ sheet: { kind: 'food', food, grams: amount, cook } })}>
+        <span className="block font-medium [overflow-wrap:anywhere]">{food.name}{food.brand && <span className="font-normal text-muted"> {food.brand}</span>}{food.source === 'mine' && <>{' '}<span className="ml-1 rounded-md bg-raised px-1.5 py-0.5 text-xs font-medium text-ink">Yours</span></>}</span>
+        <span className="num mt-0.5 block text-sm text-muted">{text}: {Math.round(n.kcal)} kcal, {Math.round(n.protein)} g protein</span>
+      </button>
+      <button type="button" aria-label={`Log ${text} of ${food.name}`} onClick={() => addFood(food, amount, undefined, cook)} className="grid size-11 shrink-0 place-items-center rounded-full border border-edge hover:border-ink"><PlusIcon /></button>
+    </li>
   );
 }

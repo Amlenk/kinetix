@@ -39,7 +39,7 @@ export function BarChart({ bars, name }: { bars: Bar[]; name: string }) {
               <g key={b.label} onPointerEnter={() => setActive(i)} onPointerDown={() => setActive(i)}>
                 <rect x={PAD.left + slot * i} y={PAD.top} width={slot} height={HEIGHT - PAD.top - PAD.bottom} fill="transparent" />
                 {h > 0 && <path d={`M${x} ${HEIGHT - PAD.bottom}V${top + r}Q${x} ${top} ${x + r} ${top}H${x + barWidth - r}Q${x + barWidth} ${top} ${x + barWidth} ${top + r}V${HEIGHT - PAD.bottom}Z`} fill={lit ? '#ff4d4d' : '#6e3336'} />}
-                {(bars.length - 1 - i) % every === 0 && <text x={PAD.left + slot * (i + 0.5)} y={HEIGHT - 8} textAnchor="middle" className="fill-muted text-xs">{b.label}</text>}
+                {(bars.length - 1 - i) % every === 0 && <text x={i === bars.length - 1 ? width - PAD.right : PAD.left + slot * (i + 0.5)} y={HEIGHT - 8} textAnchor={i === bars.length - 1 ? 'end' : 'middle'} className="fill-muted text-xs">{b.label}</text>}
               </g>
             );
           })}

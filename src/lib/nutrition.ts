@@ -23,6 +23,8 @@ export interface Profile {
   goal: number;
   proteinPerKg: number;
   fatPerKg: number;
+  /** Maintenance worked out from your own logs. Replaces the formula while it is set. */
+  maintenance?: number;
 }
 
 export const ACTIVITY = [
@@ -48,7 +50,7 @@ export interface Targets extends Macros {
 
 export function targetsFor(p: Profile): Targets {
   const resting = restingKcal(p);
-  const maintenance = resting * p.activity;
+  const maintenance = p.maintenance ?? resting * p.activity;
   const kcal = Math.round(maintenance + p.goal);
   const protein = p.weightKg * p.proteinPerKg;
   const fat = p.weightKg * p.fatPerKg;

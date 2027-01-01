@@ -3,7 +3,8 @@ import { exportBackup, parseBackup } from '../lib/backup';
 import { playChime } from '../lib/chime';
 import { today } from '../lib/dates';
 import { android } from '../lib/native';
-import { clearEverything, data, REST_CHOICES, setSettings, useData } from '../state/data';
+import { shareBackup } from '../lib/share';
+import { clearEverything, data, markBackedUp, ownSessions, REST_CHOICES, setSettings, useData } from '../state/data';
 import { canKeepAwake, install, isApple, useDevice } from '../state/device';
 import { toast, ui, useUi } from '../state/ui';
 import { CloseIcon, ConfirmButton, Modal, Segmented, Toggle } from './ui';
@@ -24,19 +25,32 @@ function Body() {
   const [text, setText] = useState('');
   const [error, setError] = useState('');
 
-  const download = () => {
-    if (android) return android.saveBackup(exportBackup(data.get()), `kinetix-backup-${today()}.json`);
-    const url = URL.createObjectURL(new Blob([exportBackup(data.get())], { type: 'application/json' }));
+  const name = `kinetix-backup-${today()}.json`;
+  /** Phones get the share sheet. Everything else, and any phone that cannot share files, gets a download. */
+  const send = async () => {
+    const before = data.get().settings.backedUp;
+    markBackedUp(); // First, so the file itself remembers that it was made.
+    const text = exportBackup(data.get());
+    if (android) return android.saveBackup(text, name);
+    const phone = matchMedia('(pointer: coarse)').matches;
+    const result = phone ? await shareBackup(text, name, navigator) : 'unavailable';
+    if (result === 'cancelled') setSettings({ backedUp: before });
+    if (result === 'unavailable') download(text);
+  };
+  const download = (text: string) => {
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `kinetix-backup-${today()}.json`;
+    a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const copy = async () => {
     try {
-      if (android) android.copy(exportBackup(data.get()));
-      else await navigator.clipboard.writeText(exportBackup(data.get()));
+      const text = exportBackup(data.get());
+      if (android) android.copy(text);
+      else await navigator.clipboard.writeText(text);
+      markBackedUp();
       toast('Backup copied');
     } catch {
       setError('Copying was blocked. Use Export JSON instead.');
@@ -46,7 +60,8 @@ function Body() {
     const result = parseBackup(raw);
     if (!result.ok) return setError(result.reason);
     const before = data.get();
-    data.set(result.data);
+    // The file you just opened is a backup of exactly this.
+    data.set({ ...result.data, settings: { ...result.data.settings, backedUp: ownSessions(result.data.sessions) } });
     close();
     toast('Backup restored', () => data.set(before));
   };
@@ -85,11 +100,11 @@ function Body() {
           <h3 className="font-semibold">Backup</h3>
           <p className="mt-1 text-sm text-muted">{android ? 'Everything lives in this app only. Export a file before you uninstall it or change phones.' : 'Everything lives in this browser only. Export a file before you clear your browser data or change devices.'}</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className="pill pill-white" onClick={download}>Export JSON</button>
+            <button type="button" className="pill pill-white" onClick={() => void send()}>Export JSON</button>
             <button type="button" className="pill pill-line" onClick={copy}>Copy to clipboard</button>
             <button type="button" className="pill pill-line" onClick={() => file.current?.click()}>Import JSON</button>
             <button type="button" className="pill pill-line" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>Paste a backup</button>
-            <input ref={file} type="file" accept="application/json,.json" className="hidden" onChange={onFile} aria-label="Backup file" />
+            <input ref={file} type="file" accept="application/json,.json,text/plain,.txt" className="hidden" onChange={onFile} aria-label="Backup file" />
           </div>
           {pasting && (
             <div className="rise mt-3">
@@ -100,7 +115,7 @@ function Body() {
           <p role="alert" className="mt-2 text-sm text-coral-text">{error}</p>
         </section>
         <section className="flex flex-wrap items-center justify-between gap-3 py-5">
-          <div><h3 className="font-semibold">Erase everything</h3><p className="text-sm text-muted">Plan, workouts, targets and food log.</p></div>
+          <div><h3 className="font-semibold">Erase everything</h3><p className="text-sm text-muted">Plan, workouts, weigh-ins, targets and food log.</p></div>
           <ConfirmButton confirm="Erase it all" onConfirm={() => { const before = data.get(); clearEverything(); close(); toast('Everything erased', () => data.set(before)); }}>Erase</ConfirmButton>
         </section>
       </div>

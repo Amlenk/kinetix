@@ -135,6 +135,8 @@ export type WeekPlan = Record<Day, DayPlan>;
 export interface LoggedSet {
   kg: number;
   reps: number;
+  /** Logged for reference only. Left out of volume, estimated maxes and targets. */
+  warmup?: true;
 }
 export interface LoggedExercise {
   exerciseId: string;
@@ -211,6 +213,16 @@ export interface FoodItem {
   source: FoodSource;
   /** The weight is unknown, so only whole servings make sense. One serving is stored as 100 g. */
   noWeight?: boolean;
+  /** Oil, ghee and butter in the recipe, in grams per 100 g. Only for estimated dishes. */
+  addedFat?: number;
+}
+
+export type CookStyle = 'low' | 'standard' | 'rich';
+/** How a dish was cooked, compared with the recipe behind the estimate. */
+export interface Cooking {
+  style: CookStyle;
+  /** Extra teaspoons of oil or ghee. */
+  tsp: number;
 }
 
 export interface FoodLogEntry extends Macros {
@@ -223,4 +235,20 @@ export interface FoodLogEntry extends Macros {
   /** Set for searchable foods, so the amount can be changed later. */
   foodId?: string;
   grams?: number;
+  cook?: Cooking;
+}
+
+/** Several foods logged together in one tap. */
+export interface Combo {
+  id: string;
+  name: string;
+  items: Omit<FoodLogEntry, 'id' | 'date'>[];
+}
+
+/* Body weight ------------------------------------------------------------ */
+
+/** One weigh-in a day, in kilograms. */
+export interface WeighIn {
+  date: string;
+  kg: number;
 }

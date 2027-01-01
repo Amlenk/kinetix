@@ -11,6 +11,7 @@ export const GearIcon = () => <Icon><circle cx="10" cy="10" r="2.6" /><path d="M
 export const CloseIcon = () => <Icon><path d="m5 5 10 10M15 5 5 15" /></Icon>;
 export const PlusIcon = () => <Icon><path d="M10 4v12M4 10h12" /></Icon>;
 export const MinusIcon = () => <Icon><path d="M4 10h12" /></Icon>;
+export const SwapIcon = () => <Icon size={18}><path d="M4 7h11m-3-3 3 3-3 3M16 13H5m3 3-3-3 3-3" /></Icon>;
 export const CheckIcon = () => <Icon><path d="m4.5 10.5 3.7 3.7 7.3-8" strokeWidth="2.2" /></Icon>;
 export const PlayIcon = () => <Icon size={18}><path d="M6.5 4.5v11l9-5.5z" fill="currentColor" /></Icon>;
 export const PauseIcon = () => <Icon size={18}><path d="M7 5v10M13 5v10" strokeWidth="2.4" /></Icon>;
@@ -86,10 +87,14 @@ interface NumberFieldProps {
   onCommit: (n: number) => void;
   /** Lets the field be emptied to zero, for unloaded lifts. */
   allowZero?: boolean;
+  /** Shown in muted ink while the field is empty. */
+  placeholder?: string;
+  /** Called when the field is emptied. Without it, an emptied field goes back to its value. */
+  onClear?: () => void;
   className?: string;
 }
 /** Keeps the reader's keystrokes while focused, so rounding never fights the cursor. */
-export function NumberField({ id, label, value, onCommit, allowZero, className = '' }: NumberFieldProps) {
+export function NumberField({ id, label, value, onCommit, allowZero, placeholder, onClear, className = '' }: NumberFieldProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const fresh = useRef(false);
   return (
@@ -98,7 +103,8 @@ export function NumberField({ id, label, value, onCommit, allowZero, className =
       aria-label={label}
       inputMode="decimal"
       autoComplete="off"
-      className={`field num px-2 text-center ${className}`}
+      className={`field num px-2 text-center placeholder:text-muted ${className}`}
+      placeholder={placeholder}
       value={draft ?? value}
       onFocus={(e) => {
         setDraft(value);
@@ -112,6 +118,7 @@ export function NumberField({ id, label, value, onCommit, allowZero, className =
       onChange={(e) => {
         const text = e.target.value.replace(',', '.').replace(/[^\d.]/g, '').slice(0, 7);
         setDraft(text);
+        if (text === '') return onClear?.();
         const n = Number(text);
         if (Number.isFinite(n) && (n > 0 || (allowZero && n === 0))) onCommit(n);
       }}

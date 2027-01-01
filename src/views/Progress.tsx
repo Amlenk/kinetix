@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { BarChart } from '../components/charts/BarChart';
 import { LineChart } from '../components/charts/LineChart';
 import { StreakCalendar } from '../components/charts/StreakCalendar';
+import { WeightChart } from '../components/WeighIn';
 import { CloseIcon, ConfirmButton, PageTitle, Toggle, useWidth } from '../components/ui';
 import { exerciseById } from '../data/exercises';
 import type { Session } from '../data/types';
@@ -34,6 +35,7 @@ export function Progress() {
           <div className="mt-5 flex flex-wrap justify-center gap-2"><button type="button" className="pill pill-white" onClick={() => openTab('week')}>Go to My Week</button><button type="button" className="pill pill-line" onClick={loadDemo}>Load demo data</button></div>
         </div>
       ) : <Dashboard sessions={sessions} />}
+      <WeightChart />
     </div>
   );
 }

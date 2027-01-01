@@ -1,11 +1,11 @@
 import { exerciseById } from '../data/exercises';
 import { muscleById } from '../data/muscles';
-import type { Day, EquipmentFilter, FoodItem, LoggedSet, MuscleId } from '../data/types';
+import type { Cooking, Day, EquipmentFilter, FoodItem, MuscleId } from '../data/types';
 import { today } from '../lib/dates';
 import { newId } from '../lib/generator';
 import { load, save } from '../lib/storage';
 import { createStore, useStore } from '../lib/store';
-import { lastSets } from '../lib/training';
+import { newLiveExercise, toEntries, type LiveExercise, type LiveWorkout } from '../lib/workout';
 import { addSession, data } from './data';
 
 export const TABS = [
@@ -22,7 +22,7 @@ export type PanelTab = 'warmup' | 'exercises' | 'stretch';
 export type PaletteMode = { mode: 'go' } | { mode: 'add'; day: Day } | { mode: 'live' };
 
 export type FoodSheetState =
-  | { kind: 'food'; food: FoodItem; grams?: number; /** Log entry being changed, when there is one. */ entryId?: string }
+  | { kind: 'food'; food: FoodItem; grams?: number; cook?: Cooking; /** Log entry being changed, when there is one. */ entryId?: string }
   | { kind: 'form'; from?: FoodItem; name?: string };
 
 interface UiState {
@@ -32,6 +32,8 @@ interface UiState {
   panel: PanelTab;
   filter: EquipmentFilter;
   heatmap: boolean;
+  /** Heatmap only: shows which exercises make up the selected muscle's score. */
+  breakdown: boolean;
   skipLegs: boolean;
   /** Exercise open in the form drawer. */
   exerciseId: string | null;
@@ -44,13 +46,15 @@ interface UiState {
   logDate: string | null;
   /** Food open in the amount sheet or the custom food form. */
   sheet: FoodSheetState | null;
+  /** Exercise in the running workout that is being swapped. */
+  swap: string | null;
   settings: boolean;
   generator: boolean;
 }
 
 export const ui = createStore<UiState>({
-  tab: 'atlas', muscle: 'chest', view: 'front', panel: 'exercises', filter: 'full', heatmap: false, skipLegs: false,
-  exerciseId: null, mealId: 'chicken-rice-bowl', mealsView: 'foods', logDate: null, sheet: null, palette: null, settings: false, generator: false,
+  tab: 'atlas', muscle: 'chest', view: 'front', panel: 'exercises', filter: 'full', heatmap: false, breakdown: false, skipLegs: false,
+  exerciseId: null, mealId: 'chicken-rice-bowl', mealsView: 'foods', logDate: null, sheet: null, palette: null, swap: null, settings: false, generator: false,
 });
 export const useUi = <S,>(selector: (s: UiState) => S) => useStore(ui, selector);
 
@@ -123,20 +127,6 @@ export function toast(text: string, undo?: () => void) {
 
 /* Live workout ------------------------------------------------------------ */
 
-export interface LiveSet extends LoggedSet {
-  done: boolean;
-}
-export interface LiveExercise {
-  uid: string;
-  exerciseId: string;
-  sets: LiveSet[];
-}
-export interface LiveWorkout {
-  title: string;
-  startedAt: number;
-  exercises: LiveExercise[];
-}
-
 const isLive = (v: unknown): v is LiveWorkout =>
   !!v && typeof v === 'object' && 'startedAt' in v && 'exercises' in v && Array.isArray(v.exercises) &&
   v.exercises.every((e: LiveExercise) => exerciseById.has(e?.exerciseId) && Array.isArray(e.sets));
@@ -148,32 +138,15 @@ export const live = createStore<{ workout: LiveWorkout | null; open: boolean }>(
 export const useLive = <S,>(selector: (s: { workout: LiveWorkout | null; open: boolean }) => S) => useStore(live, selector);
 live.subscribe(() => save('live', live.get().workout));
 
-function liveExercise(exerciseId: string, sets: number, reps: number): LiveExercise {
-  const last = lastSets(data.get().sessions, exerciseId);
-  return {
-    uid: newId(),
-    exerciseId,
-    sets: Array.from({ length: sets }, (_, i) => ({ kg: last?.[Math.min(i, last.length - 1)]?.kg ?? 0, reps, done: false })),
-  };
-}
-
 export function startWorkout(day: Day) {
   const plan = data.get().plan[day];
-  live.set({
-    open: true,
-    workout: { title: plan.title, startedAt: Date.now(), exercises: plan.items.map((i) => liveExercise(i.exerciseId, i.sets, i.reps)) },
-  });
+  live.set({ open: true, workout: { title: plan.title, startedAt: Date.now(), exercises: plan.items.map((i) => newLiveExercise(i.exerciseId, i.sets, i.reps)) } });
 }
-const editLive = (change: (w: LiveWorkout) => LiveWorkout) => live.set((s) => (s.workout ? { workout: change(s.workout) } : {}));
-const editSets = (uid: string, change: (sets: LiveSet[]) => LiveSet[]) =>
-  editLive((w) => ({ ...w, exercises: w.exercises.map((e) => (e.uid === uid ? { ...e, sets: change(e.sets) } : e)) }));
-
-export const updateSet = (uid: string, index: number, patch: Partial<LiveSet>) => editSets(uid, (sets) => sets.map((s, i) => (i === index ? { ...s, ...patch } : s)));
-export const addSet = (uid: string) => editSets(uid, (sets) => [...sets, { kg: sets.at(-1)?.kg ?? 0, reps: sets.at(-1)?.reps ?? 10, done: false }]);
-export const dropSet = (uid: string) => editSets(uid, (sets) => (sets.length > 1 ? sets.slice(0, -1) : sets));
+/** Every change to a running workout goes through here. None of them touch the saved week. */
+export const editLive = (change: (w: LiveWorkout) => LiveWorkout) => live.set((s) => (s.workout ? { workout: change(s.workout) } : {}));
 export const addLiveExercise = (id: string) => {
   const x = exerciseById.get(id);
-  if (x) editLive((w) => ({ ...w, exercises: [...w.exercises, liveExercise(id, x.sets, x.reps)] }));
+  if (x) editLive((w) => ({ ...w, exercises: [...w.exercises, newLiveExercise(id, x.sets, x.reps)] }));
 };
 export const removeLiveExercise = (uid: string) => editLive((w) => ({ ...w, exercises: w.exercises.filter((e) => e.uid !== uid) }));
 export const discardWorkout = () => live.set({ workout: null, open: false });
@@ -181,11 +154,8 @@ export const discardWorkout = () => live.set({ workout: null, open: false });
 /** Saves completed sets only. Returns false when nothing was ticked. */
 export function finishWorkout(): boolean {
   const w = live.get().workout;
-  if (!w) return false;
-  const entries = w.exercises
-    .map((e) => ({ exerciseId: e.exerciseId, sets: e.sets.filter((s) => s.done && s.reps > 0).map(({ kg, reps }) => ({ kg, reps })) }))
-    .filter((e) => e.sets.length > 0);
-  if (entries.length === 0) return false;
+  const entries = w ? toEntries(w) : [];
+  if (!w || entries.length === 0) return false;
   addSession({ id: newId(), date: today(), title: w.title, seconds: Math.min(172800, Math.round((Date.now() - w.startedAt) / 1000)), entries });
   discardWorkout();
   return true;
@@ -195,6 +165,8 @@ export function finishWorkout(): boolean {
 export function goBack(): boolean {
   const s = ui.get();
   if (s.sheet) ui.set({ sheet: null });
+  else if (s.tab === 'atlas' && s.breakdown && s.heatmap) ui.set({ breakdown: false });
+  else if (s.swap) ui.set({ swap: null });
   else if (s.palette) ui.set({ palette: null });
   else if (s.settings) ui.set({ settings: false });
   else if (s.generator) ui.set({ generator: false });

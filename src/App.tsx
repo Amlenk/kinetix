@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { FoodSheet } from './components/food/FoodSheet';
+import { BackupReminder } from './components/BackupReminder';
 import { CommandPalette } from './components/CommandPalette';
 import { RestTimer } from './components/RestTimer';
 import { SettingsModal } from './components/SettingsModal';
@@ -44,6 +45,7 @@ export function App() {
   return (
     <>
       <TopBar />
+      {(tab === 'progress' || (tab === 'week' && !workout)) && <BackupReminder />}
       <main>
         {tab === 'atlas' && <Atlas />}
         {tab === 'week' && (workout ? <Workout workout={workout} /> : <Week />)}

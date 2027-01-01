@@ -1,13 +1,13 @@
 import { demoSessions } from '../data/demo';
 import { exerciseById } from '../data/exercises';
-import type { Day, DayPlan, FoodItem, FoodLogEntry, PlannedExercise, Session, WeekPlan } from '../data/types';
+import type { Combo, Day, DayPlan, FoodItem, FoodLogEntry, PlannedExercise, Session, WeekPlan, WeighIn } from '../data/types';
 import { today } from '../lib/dates';
 import { emptyPlan, newId } from '../lib/generator';
 import type { Profile } from '../lib/nutrition';
 import { load, save } from '../lib/storage';
 import { createStore, useStore } from '../lib/store';
 import type { WeightUnit } from '../lib/units';
-import { isFoodLog, isFoods, isPlan, isProfile, isSessions } from '../lib/validate';
+import { isCombos, isFoodLog, isFoods, isPlan, isProfile, isSessions, isWeights } from '../lib/validate';
 
 export interface Settings {
   unit: WeightUnit;
@@ -15,16 +15,20 @@ export interface Settings {
   sound: boolean;
   /** Keep the screen on during a workout. */
   keepAwake: boolean;
+  /** How many of your own sessions the last backup covered. Drives the reminder. */
+  backedUp: number;
 }
 export const REST_CHOICES = [60, 90, 120, 180] as const;
-/** Accepts settings saved before keepAwake existed. withDefaults fills the gap. */
-type SavedSettings = Omit<Settings, 'keepAwake'> & Partial<Pick<Settings, 'keepAwake'>>;
+type Later = 'keepAwake' | 'backedUp';
+/** Accepts settings saved before these existed. withDefaults fills the gaps. */
+type SavedSettings = Omit<Settings, Later> & Partial<Pick<Settings, Later>>;
 const isSettings = (v: unknown): v is SavedSettings =>
   !!v && typeof v === 'object' && 'unit' in v && (v.unit === 'kg' || v.unit === 'lbs') &&
   'restSeconds' in v && REST_CHOICES.some((r) => r === v.restSeconds) && 'sound' in v && typeof v.sound === 'boolean' &&
-  (!('keepAwake' in v) || typeof v.keepAwake === 'boolean');
+  (!('keepAwake' in v) || typeof v.keepAwake === 'boolean') &&
+  (!('backedUp' in v) || (typeof v.backedUp === 'number' && v.backedUp >= 0));
 
-export const DEFAULT_SETTINGS: Settings = { unit: 'kg', restSeconds: 90, sound: true, keepAwake: true };
+export const DEFAULT_SETTINGS: Settings = { unit: 'kg', restSeconds: 90, sound: true, keepAwake: true, backedUp: 0 };
 const withDefaults = (s: SavedSettings): Settings => ({ ...DEFAULT_SETTINGS, ...s });
 export const DEFAULT_PROFILE: Profile = { sex: 'male', age: 28, heightCm: 175, weightKg: 75, activity: 1.55, goal: 0, proteinPerKg: 1.8, fatPerKg: 0.8 };
 
@@ -37,6 +41,9 @@ export interface AppData {
   foodLog: FoodLogEntry[];
   /** Foods people made themselves, and packaged brands they have logged. */
   myFoods: FoodItem[];
+  /** One per day, oldest first. */
+  weights: WeighIn[];
+  combos: Combo[];
 }
 
 export const data = createStore<AppData>({
@@ -46,10 +53,12 @@ export const data = createStore<AppData>({
   profile: load('profile', DEFAULT_PROFILE, isProfile),
   foodLog: load('foodLog', [], isFoodLog),
   myFoods: load('myFoods', [], isFoods),
+  weights: load('weights', [], isWeights),
+  combos: load('combos', [], isCombos),
 });
 export const useData = <S,>(selector: (s: AppData) => S) => useStore(data, selector);
 
-const KEYS = ['settings', 'plan', 'sessions', 'profile', 'foodLog', 'myFoods'] as const;
+const KEYS = ['settings', 'plan', 'sessions', 'profile', 'foodLog', 'myFoods', 'weights', 'combos'] as const;
 let previous = data.get();
 let onSaveError: (() => void) | undefined;
 export const whenSaveFails = (fn: () => void) => { onSaveError = fn; };
@@ -106,7 +115,7 @@ export const addSession = (session: Session) => data.set((s) => ({ sessions: [..
 export const removeSession = (id: string) => data.set((s) => ({ sessions: s.sessions.filter((x) => x.id !== id) }));
 export const loadDemo = () => data.set((s) => ({ sessions: [...s.sessions.filter((x) => !x.demo), ...demoSessions(today())] }));
 export const removeDemo = () => data.set((s) => ({ sessions: s.sessions.filter((x) => !x.demo) }));
-export const clearSessions = () => data.set({ sessions: [] });
+export const clearSessions = () => data.set((s) => ({ sessions: [], settings: { ...s.settings, backedUp: 0 } }));
 
 /* Food */
 export const logFood = (entry: Omit<FoodLogEntry, 'id' | 'date'>, date = today()) => data.set((s) => ({ foodLog: [...s.foodLog, { ...entry, id: newId(), date }] }));
@@ -117,7 +126,32 @@ export const removeFood = (id: string) => data.set((s) => ({ foodLog: s.foodLog.
 export const keepFood = (food: FoodItem) => data.set((s) => ({ myFoods: [food, ...s.myFoods.filter((f) => f.id !== food.id)] }));
 export const forgetFood = (id: string) => data.set((s) => ({ myFoods: s.myFoods.filter((f) => f.id !== id) }));
 
+/** Logs several foods in one change, and returns an undo. */
+export function logMany(items: Omit<FoodLogEntry, 'id' | 'date'>[], date = today()) {
+  const added = items.map((item) => ({ ...item, id: newId(), date }));
+  const ids = new Set(added.map((e) => e.id));
+  data.set((s) => ({ foodLog: [...s.foodLog, ...added] }));
+  return () => data.set((s) => ({ foodLog: s.foodLog.filter((e) => !ids.has(e.id)) }));
+}
+export const withoutId = ({ id: _id, date: _date, ...item }: FoodLogEntry): Omit<FoodLogEntry, 'id' | 'date'> => item;
+export const copyDay = (from: string, to: string) => logMany(data.get().foodLog.filter((e) => e.date === from).map(withoutId), to);
+
+export const saveCombo = (name: string, items: Combo['items']) => data.set((s) => ({ combos: [{ id: newId(), name, items }, ...s.combos] }));
+export const removeCombo = (id: string) => data.set((s) => ({ combos: s.combos.filter((c) => c.id !== id) }));
+
+/* Body weight */
+/** One weigh-in per day. A second one replaces the first. */
+export const logWeight = (kg: number, date = today()) => data.set((s) => ({ weights: [...s.weights.filter((w) => w.date !== date), { date, kg }].sort((a, b) => a.date.localeCompare(b.date)) }));
+export const removeWeight = (date: string) => data.set((s) => ({ weights: s.weights.filter((w) => w.date !== date) }));
+
+/* Backup reminder */
+export const REMIND_EVERY = 10;
+export const ownSessions = (sessions: Session[]) => sessions.reduce((n, s) => n + (s.demo ? 0 : 1), 0);
+export const backupDue = (s: Pick<AppData, 'sessions' | 'settings'>) => ownSessions(s.sessions) - s.settings.backedUp >= REMIND_EVERY;
+/** Call before exporting, or when the reminder is dismissed. */
+export const markBackedUp = () => setSettings({ backedUp: ownSessions(data.get().sessions) });
+
 export const clearEverything = () =>
-  data.set({ settings: DEFAULT_SETTINGS, plan: emptyPlan(), sessions: [], profile: DEFAULT_PROFILE, foodLog: [], myFoods: [] });
+  data.set({ settings: DEFAULT_SETTINGS, plan: emptyPlan(), sessions: [], profile: DEFAULT_PROFILE, foodLog: [], myFoods: [], weights: [], combos: [] });
 
 export { isSettings, withDefaults };

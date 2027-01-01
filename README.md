@@ -1,6 +1,6 @@
 # KINETIX
 
-A muscle atlas, training planner, workout logger, calorie calculator and meal scaler. Static site, no backend, no accounts, no locked features. Everything you log stays in your browser. The packaged-brand food search sends only the words you type to Open Food Facts.
+A muscle atlas, training planner, workout logger, calorie calculator, food log and weight trend. Static site, no backend, no accounts, no locked features. Everything you log stays in your browser. The packaged-brand food search sends only the words you type to Open Food Facts.
 
 ## Run it
 
@@ -40,7 +40,7 @@ src/
 | Source | What it holds | Works offline |
 | --- | --- | --- |
 | `scripts/foods/lists.mjs` | About 200 everyday foods and Indian dishes with household servings. Dishes are worked out from a recipe and its cooked weight | Yes |
-| USDA FoodData Central, SR Legacy (public domain) | About 6,200 more generic foods | Yes |
+| USDA FoodData Central, SR Legacy (public domain) | About 5,800 more generic foods | Yes |
 | [Open Food Facts](https://world.openfoodfacts.org) (ODbL) | Packaged brands, looked up live by name or barcode | Only brands you have logged |
 | Your own foods | Anything you add from a label | Yes |
 
@@ -89,14 +89,22 @@ Never commit the key. The `Android app` workflow builds each push to the `androi
 | Number | Method |
 | --- | --- |
 | Weekly sets | A set counts 1 for the target muscle and 0.5 for each helper |
-| Heatmap | Gray 0, amber up to 9, green 10 to 18, crimson 19 and up |
+| Warm-ups | Logged, but left out of volume, one-rep max and last-time values |
+| Heatmap | Planned sets in My Week. Gray 0, amber up to 9, green 10 to 18, crimson 19 and up |
 | Estimated one-rep max | Epley: weight × (1 + reps / 30). A single counts as its own weight. Less reliable above about 10 reps |
 | Resting calories | Mifflin-St Jeor |
-| Maintenance | Resting calories × an activity factor |
+| Maintenance | Resting calories × an activity factor, or your observed TDEE once you choose it |
+| Weight trend | `trend = 0.25 × weight + 0.75 × yesterday's trend`. Missed days are filled with a straight line |
+| Observed TDEE | Average intake − trend change a day × 7,700 kcal, corrected for the trend's start-up lag. Needs 14 days with both a weigh-in and a full food log, and looks back up to 28 |
+| Cooking style | Low oil −5 g, Rich +12 g of oil for a 150 g serving, less for smaller pieces. Estimated dishes only |
 | Calories in food | The food's own figure from USDA or the label, in recipes and search alike. Entries with macros only use 4, 4 and 9 kcal per gram |
 
 Food values are typical figures per 100 g. Brands differ, paneer most of all, so use the packet when you have one. Calorie targets are estimates for healthy adults, and the form cues are general guidance, not medical advice.
 
+## Security
+
+`index.html` carries a strict content policy: scripts, styles and fonts only from this site, and network calls only to this site and the two Open Food Facts hosts. The dev server leaves it out, because hot reload needs inline scripts.
+
 ## Your data
 
-Saved in `localStorage` in one browser. Clearing site data erases it. **Settings > Export JSON** makes a backup, and Import checks the whole file before it replaces anything.
+Saved in `localStorage` in one browser. Clearing site data erases it. **Settings > Export JSON** makes a backup: phones open the share sheet where the browser allows it, and everything else downloads the file. Version 2 reads backups from version 1. Import checks the whole file before it replaces anything.

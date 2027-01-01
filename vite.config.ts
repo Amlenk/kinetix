@@ -31,11 +31,20 @@ function offline(): Plugin {
   };
 }
 
+/** The dev server injects inline scripts that the page's security policy rightly blocks, so it applies to builds only. */
+function policyInBuildsOnly(): Plugin {
+  return {
+    name: 'kinetix-policy',
+    apply: 'serve',
+    transformIndexHtml: (html) => html.replace(/\s*<meta http-equiv="Content-Security-Policy"[^>]*>/, ''),
+  };
+}
+
 // `base: './'` makes every asset URL relative, so the build works at
 // https://user.github.io/any-repo-name/ without further configuration.
 export default defineConfig({
   base: './',
-  plugins: [react(), tailwindcss(), offline()],
+  plugins: [react(), tailwindcss(), offline(), policyInBuildsOnly()],
   // The USDA food list is one big file on purpose. It loads only when food search opens.
   build: { target: 'es2022', chunkSizeWarningLimit: 700 },
 });

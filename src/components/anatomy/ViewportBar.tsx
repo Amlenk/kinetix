@@ -18,10 +18,10 @@ export function ViewportBar({ zoom, onZoom }: { zoom: number; onZoom: (z: number
   return (
     <div className="absolute inset-x-2 bottom-3 z-30 flex justify-center">
       <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-3xl border border-line bg-card/95 p-1.5 sm:rounded-full">
-        <Segmented label="View" value={view} options={VIEWS} onChange={(v) => ui.set({ view: v })} />
+        <Segmented label="View" value={view} options={VIEWS} onChange={(v) => ui.set({ view: v, breakdown: false })} />
         <div className="flex max-sm:order-2">
         <Toggle label="Skip leg day" on={skipLegs} onChange={(on) => ui.set({ skipLegs: on })} />
-        <Toggle label="Heatmap" on={heatmap} onChange={(on) => ui.set({ heatmap: on })} />
+        <Toggle label="Heatmap" on={heatmap} onChange={(on) => ui.set({ heatmap: on, breakdown: false })} />
         </div>
         <div className="flex items-center max-sm:order-1" role="group" aria-label="Zoom">
           <button type="button" className={round} aria-label="Zoom out" disabled={zoom <= ZOOM.min} onClick={() => onZoom(Math.max(ZOOM.min, zoom - ZOOM.step))}><MinusIcon /></button>
@@ -52,7 +52,7 @@ export function ViewportNotes({ volume, hovered }: { volume: Volume; hovered: ke
           <ul className="space-y-1">
             {Object.values(BANDS).map((b) => <li key={b.label} className="flex items-center gap-2"><i className="size-3 rounded-sm" style={{ background: b.color }} /><span className="num text-muted">{b.label}</span></li>)}
           </ul>
-          {total === 0 && <p className="mt-2 text-muted">Your week is empty, so there is nothing to color yet.</p>}
+          <p className="mt-2 max-w-24 text-muted sm:max-w-none">{total === 0 ? 'Your week is empty, so there is nothing to color yet.' : 'Tap a muscle to see its sets.'}</p>
         </div>
       )}
     </div>

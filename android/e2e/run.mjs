@@ -73,6 +73,34 @@ const start = () => adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivit
 
 try {
   adb('logcat', '-c');
+  if (expected === 'app') {
+    // Update over the last shared version, the way people will on their own phones.
+    adb('uninstall', PKG);
+    adb('install', '../../out/app-previous.apk');
+    start(); await wait(6000);
+    const old = await (await device.webView({ pkg: PKG })).page();
+    await old.getByRole('link', { name: 'My Week' }).click();
+    await old.getByRole('button', { name: 'Full Body 3-Day', exact: true }).click();
+    await old.getByRole('button', { name: 'Start workout' }).first().click(); await wait(600);
+    await old.getByLabel('Set 1 weight in kg').first().fill('55');
+    await old.getByRole('checkbox', { name: 'Set 1 done' }).first().click(); await wait(300);
+    await old.getByRole('button', { name: 'Finish workout', exact: true }).click(); await wait(800);
+    const read = (page) => page.evaluate(() => JSON.stringify(['plan', 'sessions'].map((k) => localStorage.getItem(`kinetix:${k}`))));
+    const before = await read(old);
+    const version = () => /versionName=(\S+)/.exec(adb('shell', 'dumpsys', 'package', PKG))?.[1];
+    const from = version();
+    await wait(2000);
+    adb('shell', 'am', 'force-stop', PKG);
+    adb('install', '-r', '../../out/app-debug.apk');
+    start(); await wait(6000);
+    const updated = await (await device.webView({ pkg: PKG })).page();
+    check('updating over the last version keeps the data', before.includes('55') && (await read(updated)) === before, `${from} to ${version()}`);
+    await updated.getByRole('link', { name: 'My Week' }).click();
+    await updated.getByRole('button', { name: 'Start workout' }).first().click(); await wait(600);
+    check('last session shows as ghost values', (await updated.getByLabel('Set 1 weight in kg').first().getAttribute('placeholder')) === '55', await updated.getByText(/^Last: /).first().innerText());
+    await shot('updated');
+    adb('shell', 'pm', 'clear', PKG);
+  }
   start();
   await wait(6000);
   await shot('launch');
@@ -114,6 +142,12 @@ try {
     await wait(92000);
     const notes = await page.evaluate(() => [window.notes, window.audioState]);
     check('rest chime plays with no tap', notes[0] === 9 && notes[1] === 'running', notes.join(', '));
+    await page.getByRole('button', { name: /^Set 1, row 1/ }).first().click();
+    check('a set can be marked as a warm-up', (await saved('live')).exercises[0].sets[0].warmup === true);
+    const planned = JSON.stringify(await saved('plan'));
+    await page.getByRole('button', { name: /^Swap / }).last().click(); await wait(600); await shot('swap');
+    await page.locator('dialog[open] li button').first().click(); await wait(400);
+    check('a swap leaves My Week alone', JSON.stringify(await saved('plan')) === planned);
     check('typed weight is kept', (await saved('live')).exercises[0].sets[0].kg === 62.5);
 
     // Leave, get killed by the system, return.
@@ -129,6 +163,7 @@ try {
     await b2('Finish workout').click(); await wait(800);
     const sessions = () => again.evaluate(() => JSON.parse(localStorage.getItem('kinetix:sessions') ?? '[]').length);
     check('workout is logged', (await sessions()) === 1);
+    check('the warm-up mark is saved', await again.evaluate(() => JSON.parse(localStorage.getItem('kinetix:sessions'))[0].entries[0].sets[0].warmup === true));
     await shot('progress');
 
     // Backup through Android's own file screens.
@@ -164,7 +199,17 @@ try {
     if (found) { await brands.locator('li button').first().click(); await wait(800); await shot('food-sheet'); back(); await wait(700); }
     check('back closes the food sheet', (await again.locator('dialog[open]').count()) === 0 && focused());
     check('food is logged with its calories', (await again.evaluate(() => JSON.parse(localStorage.getItem('kinetix:foodLog')).at(-1).kcal)) > 200);
+    await box.fill('butter chicken'); await again.locator('section[aria-label="Foods"] li button').first().click(); await wait(600);
+    const kcal = async () => parseFloat(await again.locator('dialog[open] .text-5xl').innerText());
+    const plain = await kcal(); await b2('Rich').click(); await wait(300);
+    check('restaurant style adds 106 kcal', Math.abs((await kcal()) - plain - 106) <= 1); await shot('oil'); back(); await wait(700);
     await again.getByRole('button', { name: 'Clear search' }).click();
+
+    await again.getByRole('link', { name: 'Calories' }).click();
+    await again.getByLabel(/weight in kg$/).first().fill('80.4'); await b2('Log kg').click(); await wait(300);
+    check('a weigh-in is saved', (await again.evaluate(() => JSON.parse(localStorage.getItem('kinetix:weights'))[0]?.kg)) === 80.4);
+    check('the security policy is in force', await again.evaluate(() => { const s = document.createElement('script'); s.textContent = 'window.bad = 1'; document.head.append(s); return window.bad === undefined; }));
+    errors.splice(0, errors.length, ...errors.filter((e) => !/Content Security Policy/.test(e) || !/inline/.test(e)));
 
     for (const tab of ['Calories', 'Meals']) { await again.getByRole('link', { name: tab }).click(); await wait(500); await shot(tab.toLowerCase()); }
     back(); await wait(700);

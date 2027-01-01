@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import type { FoodItem, Nutrition, Serving } from '../../data/types';
 import { newId } from '../../lib/generator';
-import { defaultGrams, looksOff, portion, toEntry } from '../../lib/foods';
+import { cooked, defaultGrams, hasStyles, looksOff, STANDARD, toEntry } from '../../lib/foods';
 import { entryKcal, kcalOf, sumDay, targetsFor } from '../../lib/nutrition';
 import { formatDate, today } from '../../lib/dates';
 import { round } from '../../lib/units';
@@ -9,6 +9,7 @@ import { data, forgetFood, keepFood, updateFoodEntry, useData } from '../../stat
 import { toast, ui, useUi, type FoodSheetState } from '../../state/ui';
 import { MacroBar } from '../Macros';
 import { CloseIcon, ConfirmButton, MinusIcon, Modal, NumberField, PlusIcon, Segmented } from '../ui';
+import { CookingStyle } from './CookingStyle';
 import { addFood } from './FoodSearch';
 
 const close = () => ui.set({ sheet: null });
@@ -49,7 +50,8 @@ function Amount({ sheet }: { sheet: Extract<FoodSheetState, { kind: 'food' }> })
   const count = round(grams / serving.grams, 2);
   const step = byWeight ? 10 : 0.5;
   const setCount = (n: number) => setGrams(Math.min(5000, Math.max(byWeight ? 1 : 0.25, n) * serving.grams));
-  const n = portion(food, grams);
+  const [cook, setCook] = useState(sheet.cook ?? STANDARD);
+  const n = cooked(food, grams, cook);
   const profile = useData((s) => s.profile);
   const log = useData((s) => s.foodLog);
   const logDate = useUi((s) => s.logDate);
@@ -63,9 +65,9 @@ function Amount({ sheet }: { sheet: Extract<FoodSheetState, { kind: 'food' }> })
     const chosen = byWeight ? undefined : serving;
     if (entry) {
       const before = data.get().foodLog;
-      updateFoodEntry(entry.id, toEntry(food, grams, chosen));
+      updateFoodEntry(entry.id, toEntry(food, grams, chosen, cook));
       toast(`${food.name} updated`, () => data.set({ foodLog: before }));
-    } else addFood(food, grams, chosen);
+    } else addFood(food, grams, chosen, cook);
     close();
   };
 
@@ -82,6 +84,8 @@ function Amount({ sheet }: { sheet: Extract<FoodSheetState, { kind: 'food' }> })
           </select>
         </div>
         {!byWeight && !food.noWeight && count !== 1 && <p className="num mt-2 text-sm text-muted">{round(grams, 1)} {food.unit}</p>}
+
+        {hasStyles(food) && <CookingStyle food={food} grams={grams} cook={cook} onChange={setCook} />}
 
         <p className="num mt-6 text-5xl leading-none font-medium" aria-live="polite">{Math.round(n.kcal)}<span className="ml-2 text-lg text-muted">kcal</span></p>
         <div className="mt-4"><MacroBar macros={n} /></div>
