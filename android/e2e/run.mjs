@@ -73,6 +73,8 @@ const start = () => adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivit
 
 try {
   adb('logcat', '-c');
+  // The emulator's own apps can freeze and cover ours with a system box. Freezes of ours are checked at the end.
+  adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1');
   if (expected === 'app') {
     // Google Play services restarts itself soon after a fresh boot, and Android closes every app that is using its
     // fonts when it does. Wait until it has been steady for 75 seconds, so that is not mistaken for a crash of ours.
@@ -266,7 +268,7 @@ try {
     check('screen may sleep after leaving the workout', !awake() && focused());
   }
   check('release build opens', ready > 0, `${ready} ms, slowed by this check`);
-  check('no crashes', !adb('logcat', '-d', '-b', 'crash').includes(PKG));
+  check('no crashes or freezes', !adb('logcat', '-d', '-b', 'crash').includes(PKG) && !adb('logcat', '-d', '-b', 'events').split('\n').some((l) => l.includes('am_anr') && l.includes(PKG)));
 } catch (e) {
   failed++;
   log.push(`FAIL stopped early: ${e.message.slice(0, 600)}`);
