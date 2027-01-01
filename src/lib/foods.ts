@@ -97,6 +97,9 @@ interface Word {
 const toWords = (query: string): Word[] => query.split(' ').filter(Boolean).map((text) => ({ text, others: sameAs(text), heard: sound(text) }));
 
 function score(words: Word[], x: Indexed, loose: boolean): number {
+  const all = `${x.title} ${x.also}`;
+  // Most foods have nothing to do with the query, and this finds that out quickly.
+  if (!loose) for (const { text, others, heard } of words) if (!all.includes(text) && !others.some((o) => all.includes(o)) && !x.sounds?.includes(heard)) return 0;
   let total = 0;
   for (const { text, others, heard } of words) {
     let best = fit(text, x);

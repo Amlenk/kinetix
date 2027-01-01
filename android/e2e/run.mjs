@@ -3,10 +3,13 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { _android } from 'playwright-core';
 
-/** Stands in for a packet in front of the camera: a moving, soft, grainy barcode as a live video stream. */
+/** Stands in for a packet in front of the camera: a moving, soft, grainy barcode in place of every camera picture the page looks at. */
 const FAKE = `(code=>{const L=['0001101','0011001','0010011','0111101','0100011','0110001','0101111','0111011','0110111','0001011'],F=['LLLLLL','LLGLGG','LLGGLG','LLGGGL','LGLLGG','LGGLLG','LGGGLL','LGLGLG','LGLGGL','LGGLGL'],fl=s=>[...s].map(c=>c==='1'?'0':'1').join(''),d=[...code.slice(1)].map(Number);
 const p='101'+d.slice(0,6).map((n,i)=>F[+code[0]][i]==='L'?L[n]:[...fl(L[n])].reverse().join('')).join('')+'01010'+d.slice(6).map(n=>fl(L[n])).join('')+'101';
-window.__t=[];navigator.mediaDevices.getUserMedia=async()=>{const c=document.createElement('canvas');c.width=640;c.height=480;const x=c.getContext('2d');let k=0;const draw=()=>{k++;x.filter='none';x.fillStyle='#5a5a5a';x.fillRect(0,0,640,480);x.save();x.filter=\`blur(\${Math.max(1.2,6-k/4)}px)\`;x.translate(320+12*Math.sin(k/4),240);x.rotate(.07*Math.sin(k/6));x.fillStyle='#e1e1e1';x.fillRect(-185,-90,370,180);x.fillStyle='#282828';[...p].forEach((b,i)=>b==='1'&&x.fillRect((i-47.5)*3,-75,3,150));x.restore();x.filter='none';for(let i=0;i<4000;i++){x.fillStyle=\`rgba(\${Math.random()>.5?255:0},\${Math.random()*255|0},0,.18)\`;x.fillRect(Math.random()*640,Math.random()*480,1,1)}};draw();const id=setInterval(draw,66);const s=c.captureStream(15);const t=s.getTracks()[0];const stop=t.stop.bind(t);t.stop=()=>{clearInterval(id);stop()};window.__t.push(t);return s}})`;
+const c=document.createElement('canvas');c.width=640;c.height=480;const x=c.getContext('2d');let k=0;const real=CanvasRenderingContext2D.prototype.drawImage;
+CanvasRenderingContext2D.prototype.drawImage=function(source,...at){if(!(source instanceof HTMLVideoElement))return real.call(this,source,...at);window.pictures=++k;
+x.fillStyle='#5a5a5a';x.fillRect(0,0,640,480);x.save();x.translate(320+12*Math.sin(k/4),240);x.rotate(.07*Math.sin(k/6));x.fillStyle='#e1e1e1';x.fillRect(-185,-90,370,180);x.fillStyle='#282828';[...p].forEach((b,i)=>b==='1'&&x.fillRect((i-47.5)*3,-75,3,150));x.restore();
+const [,,,,dx,dy,dw,dh]=at;real.call(this,c,32,120,576,240,dx,dy,dw,dh)}})`;
 
 const PKG = 'app.kinetix.training';
 const [expected = 'app'] = process.argv.slice(2);
@@ -241,7 +244,7 @@ try {
     await scan.click();
     const read = await again.locator('dialog[open] h2', { hasText: 'Amul Butter' }).waitFor({ timeout: 20000 }).then(() => true, () => false);
     await shot('scanned');
-    log.push(`INFO video ${await again.evaluate(() => { const v = document.querySelector('video'); return v ? [v.videoWidth, v.videoHeight, v.readyState, v.paused].join(' ') : 'closed'; })}`);
+    log.push(`INFO video ${await again.evaluate(() => { const v = document.querySelector('video'); return [v ? [v.videoWidth, v.videoHeight, v.readyState, v.paused].join(' ') : 'closed', window.pictures ?? 0].join(', pictures read '); })}`);
     check('a scanned packet opens from the offline pack', read);
     back(); await wait(700);
 

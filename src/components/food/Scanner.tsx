@@ -27,6 +27,9 @@ async function nativeDetector(): Promise<Detector | null> {
   }
 }
 
+/** One clear pixel. Without it, Android shows a gray play button until the first picture. */
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
 const close = () => ui.set({ scanner: false });
 
 export function Scanner() {
@@ -81,6 +84,7 @@ function Camera() {
       clearTimeout(timer);
       stream?.getTracks().forEach((t) => t.stop());
       track.current = null;
+      el.onplaying = null;
       el.srcObject = null;
       setTorch(null);
     };
@@ -105,8 +109,9 @@ function Camera() {
       if (can.torch) setTorch(false);
       if (can.focusMode?.includes('continuous')) void camera!.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => {});
       el.srcObject = stream;
+      // Shown once there is a picture. Reading starts straight away and does not wait for this.
+      el.onplaying = () => live && setView('on');
       void el.play().catch(() => {});
-      setView('on');
       const canvas = document.createElement('canvas');
       const pen = canvas.getContext('2d', { willReadFrequently: true });
       let last = '';
@@ -191,7 +196,7 @@ function Camera() {
         <button type="button" onClick={close} aria-label="Close" className="grid size-11 place-items-center rounded-full hover:bg-raised"><CloseIcon /></button>
       </div>
       <div className="relative aspect-4/3 max-h-[46dvh] w-full overflow-hidden bg-canvas">
-        <video ref={video} muted playsInline aria-hidden="true" className={`size-full object-cover ${view === 'on' ? '' : 'opacity-0'}`} />
+        <video ref={video} muted playsInline poster={BLANK} aria-hidden="true" className={`size-full object-cover ${view === 'on' ? '' : 'opacity-0'}`} />
         {view === 'on' && !search && (
           <>
             <div aria-hidden="true" className="pointer-events-none absolute inset-x-[10%] top-1/2 h-[44%] -translate-y-1/2 rounded-xl border-2 border-ink shadow-[0_0_0_100vmax_rgb(0_0_0/0.45)]"><i className="absolute inset-x-3 top-1/2 h-px bg-coral" /></div>

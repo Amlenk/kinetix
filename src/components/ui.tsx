@@ -179,13 +179,19 @@ export function ConfirmButton({ children, confirm, onConfirm, className = 'pill 
 /** Native modal dialog. Content mounts only while open, so it always starts fresh. */
 export function Modal({ open, onClose, label, children, className = '' }: { open: boolean; onClose: () => void; label: string; children: ReactNode; className?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const wanted = useRef(open);
   useLayoutEffect(() => {
+    wanted.current = open;
     const el = ref.current;
     if (open && !el?.open) el?.showModal();
     if (!open && el?.open) el.close();
   }, [open]);
+  // The browser reports a close a moment later. By then the next sheet may be open, and it must stay open.
+  const closed = () => {
+    if (wanted.current && !ref.current?.open) onClose();
+  };
   return (
-    <dialog ref={ref} aria-label={label} onClose={onClose} onClick={(e) => e.target === e.currentTarget && onClose()} className={`m-auto max-h-[88dvh] w-[min(38rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-edge/60 bg-card p-0 ${className}`}>
+    <dialog ref={ref} aria-label={label} onClose={closed} onClick={(e) => e.target === e.currentTarget && onClose()} className={`m-auto max-h-[88dvh] w-[min(38rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-edge/60 bg-card p-0 ${className}`}>
       {open && children}
     </dialog>
   );
