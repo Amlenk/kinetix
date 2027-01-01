@@ -1,5 +1,6 @@
 package app.kinetix.training;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
@@ -8,6 +9,7 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -18,6 +20,7 @@ import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.MimeTypeMap;
+import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -54,12 +57,14 @@ public class MainActivity extends Activity {
     private static final int OLDEST_WEBVIEW = 111;
     private static final int SAVE = 1;
     private static final int OPEN = 2;
+    private static final int CAMERA = 3;
     private static final String PENDING = "pendingBackup";
 
     private FrameLayout root;
     private WebView web;
     private String pendingBackup;
     private ValueCallback<Uri[]> pendingFile;
+    private PermissionRequest pendingCamera;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -197,6 +202,16 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** The answer to Android's own camera question, passed on to the page. */
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request != CAMERA || pendingCamera == null) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) pendingCamera.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+        else pendingCamera.deny();
+        pendingCamera = null;
+    }
+
     private void write(Uri uri, String text) {
         // "wt" empties the file first, in case someone picks an existing, longer one.
         try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
@@ -300,6 +315,30 @@ public class MainActivity extends Activity {
     }
 
     private class Chrome extends WebChromeClient {
+        /** The page asks when someone taps Scan. Only our own page gets the camera, and it gets nothing but the camera. */
+        @Override
+        public void onPermissionRequest(PermissionRequest request) {
+            Uri origin = request.getOrigin();
+            String[] wanted = request.getResources();
+            boolean ours = "https".equals(origin.getScheme()) && HOST.equals(origin.getHost());
+            if (!ours || wanted.length != 1 || !PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(wanted[0])) {
+                request.deny();
+                return;
+            }
+            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                request.grant(wanted);
+                return;
+            }
+            if (pendingCamera != null) pendingCamera.deny();
+            pendingCamera = request;
+            requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA);
+        }
+
+        @Override
+        public void onPermissionRequestCanceled(PermissionRequest request) {
+            if (pendingCamera == request) pendingCamera = null;
+        }
+
         @Override
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
             if (pendingFile != null) pendingFile.onReceiveValue(null);

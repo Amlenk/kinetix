@@ -1,7 +1,7 @@
 {
   "name": "kinetix",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
   "description": "An interactive muscle atlas with training plans, live workout logging, progress charts and macro-scaled meals.",
   "scripts": {
@@ -10,7 +10,8 @@
     "test": "vitest run",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "foods": "node scripts/foods/build.mjs"
+    "foods": "node scripts/foods/build.mjs",
+    "foods:packaged": "node scripts/foods/packaged.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

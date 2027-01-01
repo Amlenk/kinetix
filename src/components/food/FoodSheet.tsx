@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import type { FoodItem, Nutrition, Serving } from '../../data/types';
 import { newId } from '../../lib/generator';
-import { cooked, defaultGrams, hasStyles, isStandard, looksOff, STANDARD, toEntry } from '../../lib/foods';
+import { codeOf } from '../../lib/barcode';
+import { cooked, defaultGrams, hasStyles, isStandard, looksOff, provenance, STANDARD, toEntry } from '../../lib/foods';
 import { entryKcal, kcalOf, sumDay, targetsFor } from '../../lib/nutrition';
 import { formatDate, today } from '../../lib/dates';
 import { round } from '../../lib/units';
@@ -19,7 +20,7 @@ export function FoodSheet() {
   return (
     <Modal open={sheet !== null} onClose={close} label={sheet?.kind === 'form' ? 'Your own food' : 'Food details'}>
       {sheet?.kind === 'food' && <Amount key={sheet.food.id} sheet={sheet} />}
-      {sheet?.kind === 'form' && <FoodForm key={sheet.from?.id ?? 'new'} from={sheet.from} name={sheet.name} />}
+      {sheet?.kind === 'form' && <FoodForm key={sheet.from?.id ?? sheet.barcode ?? 'new'} from={sheet.from} name={sheet.name} barcode={sheet.barcode} />}
     </Modal>
   );
 }
@@ -31,7 +32,6 @@ const Header = ({ title, note }: { title: string; note?: string }) => (
   </div>
 );
 
-const SOURCE = { basic: '', usda: 'USDA FoodData Central', brand: 'Open Food Facts', mine: 'Your own food' } as const;
 const MORE = [['fiber', 'Fiber'], ['sugar', 'Sugar'], ['satFat', 'Saturated fat'], ['salt', 'Salt']] as const;
 
 function Amount({ sheet }: { sheet: Extract<FoodSheetState, { kind: 'food' }> }) {
@@ -60,6 +60,8 @@ function Amount({ sheet }: { sheet: Extract<FoodSheetState, { kind: 'food' }> })
   const kept = useData((s) => s.myFoods.some((f) => f.id === food.id));
   const entry = log.find((e) => e.id === entryId);
   const day = entry?.date ?? logDate ?? today();
+  const origin = provenance(food);
+  const code = codeOf(food);
   const left = Math.round(targetsFor(profile).kcal - sumDay(log.filter((e) => e.date === day)).kcal + (entry ? entryKcal(entry) : 0) - n.kcal);
   const round10 = 'grid size-12 shrink-0 place-items-center rounded-full border border-edge hover:border-ink disabled:opacity-40';
 
@@ -75,7 +77,7 @@ function Amount({ sheet }: { sheet: Extract<FoodSheetState, { kind: 'food' }> })
 
   return (
     <div className="max-h-[88dvh] overflow-y-auto">
-      <Header title={food.name} note={[food.brand, SOURCE[food.source]].filter(Boolean).join(', ')} />
+      <Header title={food.name} note={food.brand} />
       <div className="px-5 pt-5 pb-6">
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={round10} aria-label="Less" disabled={count <= (byWeight ? 1 : 0.25)} onClick={() => setCount(count - step < step ? (count > step ? step : count / 2) : count - step)}><MinusIcon /></button>
@@ -104,12 +106,14 @@ function Amount({ sheet }: { sheet: Extract<FoodSheetState, { kind: 'food' }> })
           </tbody>
         </table>
 
+        <p className="mt-4 text-sm text-muted"><span className="font-medium text-ink">{origin.tag}.</span> {origin.note}{code && <> Barcode <span className="num">{code}</span>.</>}</p>
+
         <button type="button" className="pill pill-white mt-6 min-h-12 w-full text-base" onClick={save}>{entry ? 'Save the change' : logDate ? `Add to ${formatDate(logDate, { weekday: 'long' })}` : 'Add to Today’s Log'}</button>
         <p className="num mt-2 text-center text-sm text-muted">{left >= 0 ? `Leaves ${left.toLocaleString('en-US')} kcal` : `${(-left).toLocaleString('en-US')} kcal over your target`}</p>
         <div className="mt-5 flex flex-wrap justify-center gap-2 border-t border-line pt-5">
           {food.source === 'mine'
             ? <button type="button" className="pill pill-line" onClick={() => ui.set({ sheet: { kind: 'form', from: food } })}>Edit this food</button>
-            : <button type="button" className="pill pill-line" onClick={() => ui.set({ sheet: { kind: 'form', from: { ...food, id: '', source: 'mine' } } })}>Correct a copy</button>}
+            : <button type="button" className="pill pill-line" onClick={() => ui.set({ sheet: { kind: 'form', from: { ...food, id: '', source: 'mine', ...(code && { barcode: code }) } } })}>Correct a copy</button>}
           {kept && <ConfirmButton confirm="Delete it" onConfirm={() => { const before = data.get().myFoods; forgetFood(food.id); close(); toast(`${food.name} deleted`, () => data.set({ myFoods: before })); }}>{food.source === 'mine' ? 'Delete this food' : 'Forget this brand'}</ConfirmButton>}
         </div>
       </div>
@@ -126,7 +130,8 @@ type Key = 'kcal' | 'protein' | 'carbs' | 'fat' | 'fiber' | 'sugar' | 'satFat' |
 const FIELDS: [Key, string][] = [['kcal', 'Calories'], ['protein', 'Protein, g'], ['carbs', 'Carbs, g'], ['fat', 'Fat, g']];
 const digits = (s: string) => s.replace(',', '.').replace(/[^\d.]/g, '').slice(0, 7);
 
-function FoodForm({ from, name: typed = '' }: { from?: FoodItem; name?: string }) {
+function FoodForm({ from, name: typed = '', barcode: scanned }: { from?: FoodItem; name?: string; barcode?: string }) {
+  const barcode = scanned ?? from?.barcode;
   const first = from?.servings[0];
   const [name, setName] = useState(from?.name ?? typed);
   const [brand, setBrand] = useState(from?.brand ?? '');
@@ -163,11 +168,11 @@ function FoodForm({ from, name: typed = '' }: { from?: FoodItem; name?: string }
     const main: Serving[] = weight ? [{ label: label.trim().replace(/^1\s+/, '') || 'serving', grams: weight }] : [];
     const food: FoodItem = {
       id: from?.id || `m:${newId()}`, name: name.trim(), ...(brand.trim() && { brand: brand.trim() }), per100,
-      servings: [...main, ...(noWeight ? [] : (from?.servings.slice(1) ?? []))], unit, source: 'mine', ...(noWeight && { noWeight: true }),
+      servings: [...main, ...(noWeight ? [] : (from?.servings.slice(1) ?? []))], unit, source: 'mine', ...(noWeight && { noWeight: true }), ...(barcode && { barcode }),
     };
     keepFood(food);
     ui.set({ sheet: { kind: 'food', food } });
-    toast(from?.id ? `${food.name} updated` : `${food.name} saved to your foods`);
+    toast(from?.id ? `${food.name} updated` : barcode ? `${food.name} saved. Scanning this packet now finds it, even offline` : `${food.name} saved to My Pantry`);
   };
   const box = 'field mt-1.5 block w-full px-3 font-normal placeholder:text-muted';
   const number = ([key, text]: readonly [Key, string]) => (
@@ -176,8 +181,9 @@ function FoodForm({ from, name: typed = '' }: { from?: FoodItem; name?: string }
 
   return (
     <form onSubmit={submit} noValidate className="max-h-[88dvh] overflow-y-auto">
-      <Header title={from?.id ? 'Edit your food' : 'Add your own food'} note="Copy the numbers from the label. It stays on this device." />
+      <Header title={from?.id ? 'Edit your food' : scanned ? 'Not found. Add to My Pantry' : 'Add your own food'} note="Copy the numbers from the label. It stays on this device." />
       <div className="space-y-5 px-5 pt-5 pb-6">
+        {barcode && <p className="rounded-xl bg-raised px-3 py-2 text-sm">Barcode <span className="num">{barcode}</span> is attached{scanned ? ', so the next scan finds it at once' : ''}.</p>}
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="text-sm font-medium">Name<input value={name} maxLength={80} autoComplete="off" placeholder="Chocolate whey" onChange={(e) => { setError(''); setName(e.target.value); }} className={box} /></label>
           <label className="text-sm font-medium">Brand, optional<input value={brand} maxLength={50} autoComplete="off" onChange={(e) => setBrand(e.target.value)} className={box} /></label>

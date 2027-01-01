@@ -4,7 +4,7 @@ import { ComboMaker, CopyYesterday } from '../components/food/Pantry';
 import { ObservedTdee, WeighIn } from '../components/WeighIn';
 import { Chevron, CloseIcon, NumberField, PlusIcon, PageTitle, Segmented, Slider } from '../components/ui';
 import type { FoodLogEntry } from '../data/types';
-import { findFood, foodFromEntry, loadUsda } from '../lib/foods';
+import { findFood, foodFromEntry, loadFoods } from '../lib/foods';
 import { addDays, formatDate, today } from '../lib/dates';
 import { ACTIVITY, entryKcal, kcalOf, sumDay, targetsFor } from '../lib/nutrition';
 import { clamp, cmToFeet, feetToCm, formatWeight, fromUnit, round, toUnit } from '../lib/units';
@@ -90,7 +90,7 @@ function DayLog({ target }: { target: ReturnType<typeof targetsFor> }) {
   const [adding, setAdding] = useState(false);
   const [combining, setCombining] = useState(false);
   const change = async (e: FoodLogEntry) => {
-    await loadUsda();
+    await loadFoods();
     const food = findFood(e.foodId!, data.get().myFoods) ?? foodFromEntry(e);
     if (food) ui.set({ sheet: { kind: 'food', food, grams: e.grams, cook: e.cook, entryId: e.id } });
   };

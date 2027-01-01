@@ -42,6 +42,7 @@ const isNutrition = (v: unknown) =>
 const isFood = (v: unknown): v is FoodItem =>
   isObj(v) && isText(v.id) && isText(v.name) && (v.brand === undefined || isText(v.brand)) && isNutrition(v.per100) && (v.unit === 'g' || v.unit === 'ml') &&
   (v.source === 'brand' || v.source === 'mine') && (v.noWeight === undefined || typeof v.noWeight === 'boolean') &&
+  (v.barcode === undefined || (typeof v.barcode === 'string' && /^\d{8,14}$/.test(v.barcode))) &&
   Array.isArray(v.servings) && v.servings.every((s) => isObj(s) && isText(s.label) && isNum(s.grams, 0.1, 5000));
 export const isFoods = (v: unknown): v is FoodItem[] => Array.isArray(v) && v.every(isFood);
 export const isFoodLog = (v: unknown): v is FoodLogEntry[] => Array.isArray(v) && v.every(isEntry);

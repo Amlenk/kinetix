@@ -3,6 +3,11 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { _android } from 'playwright-core';
 
+/** Stands in for a packet in front of the camera: a moving, soft, grainy barcode as a live video stream. */
+const FAKE = `(code=>{const L=['0001101','0011001','0010011','0111101','0100011','0110001','0101111','0111011','0110111','0001011'],F=['LLLLLL','LLGLGG','LLGGLG','LLGGGL','LGLLGG','LGGLLG','LGGGLL','LGLGLG','LGLGGL','LGGLGL'],fl=s=>[...s].map(c=>c==='1'?'0':'1').join(''),d=[...code.slice(1)].map(Number);
+const p='101'+d.slice(0,6).map((n,i)=>F[+code[0]][i]==='L'?L[n]:[...fl(L[n])].reverse().join('')).join('')+'01010'+d.slice(6).map(n=>fl(L[n])).join('')+'101';
+window.__t=[];navigator.mediaDevices.getUserMedia=async()=>{const c=document.createElement('canvas');c.width=640;c.height=480;const x=c.getContext('2d');let k=0;const draw=()=>{k++;x.filter='none';x.fillStyle='#5a5a5a';x.fillRect(0,0,640,480);x.save();x.filter=\`blur(\${Math.max(1.2,6-k/4)}px)\`;x.translate(320+12*Math.sin(k/4),240);x.rotate(.07*Math.sin(k/6));x.fillStyle='#e1e1e1';x.fillRect(-185,-90,370,180);x.fillStyle='#282828';[...p].forEach((b,i)=>b==='1'&&x.fillRect((i-47.5)*3,-75,3,150));x.restore();x.filter='none';for(let i=0;i<4000;i++){x.fillStyle=\`rgba(\${Math.random()>.5?255:0},\${Math.random()*255|0},0,.18)\`;x.fillRect(Math.random()*640,Math.random()*480,1,1)}};draw();const id=setInterval(draw,66);const s=c.captureStream(15);const t=s.getTracks()[0];const stop=t.stop.bind(t);t.stop=()=>{clearInterval(id);stop()};window.__t.push(t);return s}})`;
+
 const PKG = 'app.kinetix.training';
 const [expected = 'app'] = process.argv.slice(2);
 const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8' });
@@ -95,7 +100,10 @@ try {
     await old.getByLabel('Set 1 weight in kg').first().fill('55');
     await old.getByRole('checkbox', { name: 'Set 1 done' }).first().click(); await wait(300);
     await old.getByRole('button', { name: 'Finish workout', exact: true }).click(); await wait(800);
-    const read = (page) => page.evaluate(() => JSON.stringify(['plan', 'sessions'].map((k) => localStorage.getItem(`kinetix:${k}`))));
+    await old.getByRole('link', { name: 'Meals' }).click(); await wait(800);
+    await old.getByLabel('Search foods', { exact: true }).fill('butter chicken');
+    await old.getByRole('button', { name: /^Log 1 katori/ }).first().click(); await wait(300);
+    const read = (page) => page.evaluate(() => JSON.stringify(['plan', 'sessions', 'foodLog'].map((k) => localStorage.getItem(`kinetix:${k}`))));
     const before = await read(old);
     const version = () => /versionName=(\S+)/.exec(adb('shell', 'dumpsys', 'package', PKG))?.[1];
     const from = version();
@@ -129,7 +137,9 @@ try {
     check('fonts load', (await page.evaluate(async () => { await document.fonts.ready; return [...document.fonts].filter((f) => f.status === 'loaded').length; })) >= 2);
     check('no sideways scroll', (await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0);
     const permissions = [...new Set(adb('shell', 'dumpsys', 'package', PKG).match(/android\.permission\.[A-Z_]+/g) ?? [])];
-    check('asks for internet and nothing else', permissions.join() === 'android.permission.INTERNET', permissions.join());
+    check('asks for internet and the camera, and nothing else', permissions.sort().join() === 'android.permission.CAMERA,android.permission.INTERNET', permissions.join());
+    const cameraAllowed = () => /android\.permission\.CAMERA: granted=true/.test(adb('shell', 'dumpsys', 'package', PKG));
+    check('the camera is off until someone scans', !cameraAllowed());
     check('other addresses are refused', await page.evaluate(() => fetch('https://example.com/').then((r) => r.status === 404, () => true)));
 
     await btn('Back').click(); await page.locator('[data-muscle="glutes"] path').first().click();
@@ -194,14 +204,14 @@ try {
     await again.getByRole('link', { name: 'Meals' }).click();
     const box = again.getByLabel('Search foods', { exact: true });
     await box.fill('masala dosa'); await wait(1500);
-    check('built-in foods are found', (await again.locator('section[aria-label="Foods"] li').first().innerText()).startsWith('Masala dosa'));
+    check('built-in foods are found', (await again.locator('section[aria-label="Indian and everyday"] li').first().innerText()).startsWith('Masala dosa'));
     await again.getByRole('button', { name: /^Log 1 dosa/ }).click(); await wait(300);
-    await box.fill('muscleblaze whey'); await again.getByRole('button', { name: /^Search packaged brands/ }).click();
+    await box.fill('muscleblaze whey'); await again.getByRole('button', { name: /^Search online brands/ }).click();
     // Each server on its own, so a pass above cannot hide a broken fallback.
-    for (const url of ['https://world.openfoodfacts.org/cgi/search.pl?search_terms=oreo&json=1&page_size=2&fields=code', 'https://search.openfoodfacts.org/search?q=oreo&page_size=2&fields=code', 'https://world.openfoodfacts.org/api/v2/product/8906116954805.json?fields=code']) {
-      log.push(`INFO ${new URL(url).host}${new URL(url).pathname}: ${await again.evaluate((u) => fetch(u, { credentials: 'omit' }).then(async (r) => `${r.status} ${(await r.text()).slice(0, 60)}`, (e) => String(e)), url)}`);
+    for (const url of ['https://world.openfoodfacts.org/cgi/search.pl?search_terms=oreo&json=1&page_size=2&fields=code', 'https://search.openfoodfacts.org/search?q=oreo&page_size=2&fields=code', 'https://world.openfoodfacts.org/api/v2/product/8906116954805.json?fields=code', 'https://world.openfoodfacts.org/cgi/search.pl?search_terms=whey&json=1&page_size=3&fields=code,countries_tags&countries_tags_en=india', 'https://search.openfoodfacts.org/search?q=whey%20countries_tags%3A%22en%3Aindia%22&page_size=3&fields=code,countries_tags', 'https://search.openfoodfacts.org/search?q=code%3A8906116954805&page_size=2&fields=code']) {
+      log.push(`INFO ${new URL(url).host}${new URL(url).pathname}: ${await again.evaluate((u) => fetch(u, { credentials: 'omit' }).then(async (r) => `${r.status} ${(await r.text()).replace(/\s+/g, ' ').slice(0, 170)}`, (e) => String(e)), url)}`);
     }
-    const brands = again.locator('section[aria-label="Packaged brands"]');
+    const brands = again.locator('section[aria-label="Online brands"]');
     await brands.locator('li').first().waitFor({ timeout: 20000 }).catch(() => {});
     const found = await brands.locator('li').count();
     check('live brand search works', found > 0, `${found} products; ${(await brands.innerText()).split('\n').slice(0, 3).join(' / ')}`);
@@ -209,11 +219,30 @@ try {
     if (found) { await brands.locator('li button').first().click(); await wait(800); await shot('food-sheet'); back(); await wait(700); }
     check('back closes the food sheet', (await again.locator('dialog[open]').count()) === 0 && focused());
     check('food is logged with its calories', (await again.evaluate(() => JSON.parse(localStorage.getItem('kinetix:foodLog')).at(-1).kcal)) > 200);
-    await box.fill('butter chicken'); await again.locator('section[aria-label="Foods"] li button').first().click(); await wait(600);
+    await box.fill('butter chicken'); await again.locator('section[aria-label="Indian and everyday"] li button').first().click(); await wait(600);
     const kcal = async () => parseFloat(await again.locator('dialog[open] .text-5xl').innerText());
     const plain = await kcal(); await b2('Rich').click(); await wait(300);
     check('restaurant style adds 106 kcal', Math.abs((await kcal()) - plain - 106) <= 1); await shot('oil'); back(); await wait(700);
     await again.getByRole('button', { name: 'Clear search' }).click();
+
+    // Barcodes: Android's own camera question, then the camera, then a packet held in front of it.
+    const scan = again.getByRole('button', { name: 'Scan a barcode' });
+    log.push(`INFO BarcodeDetector in this WebView: ${await again.evaluate(async () => ('BarcodeDetector' in window ? (await BarcodeDetector.getSupportedFormats()).join(' ') || 'no formats' : 'missing'))}`);
+    await scan.click(); await wait(2500); await shot('camera-question');
+    await tapText(/while using the app/i);
+    const on = await again.getByText('Camera on. Hold the barcode').waitFor({ state: 'attached', timeout: 20000 }).then(() => true, () => false);
+    await shot('scanner');
+    check('the camera starts once it is allowed', on && cameraAllowed());
+    const using = () => /Device \d+ is open|Client Package Name: app\.kinetix/.test(adb('shell', 'dumpsys', 'media.camera'));
+    const during = using();
+    await b2('Close').click(); await wait(1500);
+    check('closing the scanner turns the camera off', during && !using(), `${during} then ${using()}`);
+    await again.evaluate(`(${FAKE})('8901262010030')`);
+    await scan.click();
+    const read = await again.locator('dialog[open] h2', { hasText: 'Amul Butter' }).waitFor({ timeout: 20000 }).then(() => true, () => false);
+    await shot('scanned');
+    check('a scanned packet opens from the offline pack', read);
+    back(); await wait(700);
 
     await again.getByRole('link', { name: 'Calories' }).click();
     await again.getByLabel(/weight in kg$/).first().fill('80.4'); await b2('Log kg').click(); await wait(300);

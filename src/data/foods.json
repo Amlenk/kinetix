@@ -152,7 +152,7 @@
 ["d:chicken-65","Chicken 65","fried",262.7,20,10.4,15.1,0.2,0,2.4,null,[["plate",150]],"g",10.5],
 ["d:chilli-chicken","Chilli chicken","indo chinese",181.8,13.2,7.9,10.6,0.6,1.1,1.6,null,[["plate",200]],"g",7.5],
 ["d:mutton-curry","Mutton curry","goat gosht rogan josh",130.8,12.5,3.3,7.4,0.6,1.9,1.2,null,[["katori",150],["bowl",250]],"g",5.7],
-["d:keema-matar","Keema matar","minced lamb mutton kheema",243.4,12.6,5.1,19,1.4,2.3,7.3,null,[["katori",150]],"g",2.8],
+["d:keema-matar","Keema matar","minced lamb mutton kheema",184,14.3,5.1,11.7,1.4,2.3,3.6,null,[["katori",150]],"g",4.1],
 ["d:fish-curry","Fish curry","machli",133.3,10,2.8,9.2,0.7,1.5,3.2,null,[["katori",150],["bowl",250]],"g",3.7],
 ["d:fish-fry","Fish fry","machli tawa",253,19.7,6.5,15.9,0.2,0,2.2,null,[["piece",90]],"g",9.7],
 ["d:prawn-curry","Prawn curry","shrimp jhinga",121.3,11.6,3,7.4,0.8,1.6,3.8,null,[["katori",150],["bowl",250]],"g",3.2],

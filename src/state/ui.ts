@@ -23,7 +23,8 @@ export type PaletteMode = { mode: 'go' } | { mode: 'add'; day: Day } | { mode: '
 
 export type FoodSheetState =
   | { kind: 'food'; food: FoodItem; grams?: number; cook?: Cooking; /** Log entry being changed, when there is one. */ entryId?: string }
-  | { kind: 'form'; from?: FoodItem; name?: string };
+  /** A barcode here means the packet was scanned and nobody has it yet. */
+  | { kind: 'form'; from?: FoodItem; name?: string; barcode?: string };
 
 interface UiState {
   tab: TabId;
@@ -46,6 +47,7 @@ interface UiState {
   logDate: string | null;
   /** Food open in the amount sheet or the custom food form. */
   sheet: FoodSheetState | null;
+  scanner: boolean;
   /** Exercise in the running workout that is being swapped. */
   swap: string | null;
   settings: boolean;
@@ -54,7 +56,7 @@ interface UiState {
 
 export const ui = createStore<UiState>({
   tab: 'atlas', muscle: 'chest', view: 'front', panel: 'exercises', filter: 'full', heatmap: false, breakdown: false, skipLegs: false,
-  exerciseId: null, mealId: 'chicken-rice-bowl', mealsView: 'foods', logDate: null, sheet: null, palette: null, swap: null, settings: false, generator: false,
+  exerciseId: null, mealId: 'chicken-rice-bowl', mealsView: 'foods', logDate: null, sheet: null, scanner: false, palette: null, swap: null, settings: false, generator: false,
 });
 export const useUi = <S,>(selector: (s: UiState) => S) => useStore(ui, selector);
 
@@ -164,7 +166,8 @@ export function finishWorkout(): boolean {
 /** One step back: closes whatever is on top, then returns to the Atlas. False when there is nothing left to close. */
 export function goBack(): boolean {
   const s = ui.get();
-  if (s.sheet) ui.set({ sheet: null });
+  if (s.scanner) ui.set({ scanner: false });
+  else if (s.sheet) ui.set({ sheet: null });
   else if (s.tab === 'atlas' && s.breakdown && s.heatmap) ui.set({ breakdown: false });
   else if (s.swap) ui.set({ swap: null });
   else if (s.palette) ui.set({ palette: null });

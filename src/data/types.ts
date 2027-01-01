@@ -215,6 +215,8 @@ export interface FoodItem {
   noWeight?: boolean;
   /** Oil, ghee and butter in the recipe, in grams per 100 g. Only for estimated dishes. */
   addedFat?: number;
+  /** A packet's number that you attached to your own food. */
+  barcode?: string;
 }
 
 export type CookStyle = 'low' | 'standard' | 'rich';

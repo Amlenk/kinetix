@@ -14,8 +14,8 @@ android {
         minSdk 26
         targetSdk 36
         // Raise both for every APK you share. Android refuses to install a lower versionCode over a higher one.
-        versionCode 4
-        versionName '2.0.0'
+        versionCode 5
+        versionName '2.1.0'
     }
     sourceSets.main.assets.srcDir site
     compileOptions {

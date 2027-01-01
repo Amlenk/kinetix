@@ -1,6 +1,6 @@
 # KINETIX
 
-A muscle atlas, training planner, workout logger, calorie calculator, food log and weight trend. Static site, no backend, no accounts, no locked features. Everything you log stays in your browser. The packaged-brand food search sends only the words you type to Open Food Facts.
+A muscle atlas, training planner, workout logger, calorie calculator, food log and weight trend. Static site, no backend, no accounts, no locked features. Everything you log stays in your browser. The packaged-brand search sends only the words or barcode number you enter to Open Food Facts.
 
 ## Run it
 
@@ -37,16 +37,33 @@ src/
 
 ### Food data
 
-| Source | What it holds | Works offline |
-| --- | --- | --- |
-| `scripts/foods/lists.mjs` | About 200 everyday foods and Indian dishes with household servings. Dishes are worked out from a recipe and its cooked weight | Yes |
-| USDA FoodData Central, SR Legacy (public domain) | About 5,800 more generic foods | Yes |
-| [Open Food Facts](https://world.openfoodfacts.org) (ODbL) | Packaged brands, looked up live by name or barcode | Only brands you have logged |
-| Your own foods | Anything you add from a label | Yes |
+| Source | What it holds | Tag in the app | Works offline |
+| --- | --- | --- | --- |
+| `scripts/foods/lists.mjs` and `india.mjs` | About 410 dishes, mostly Indian, worked out from a recipe and its cooked weight | Estimate | Yes |
+| The same files | About 165 everyday foods and Indian staples with household servings, from USDA | Sourced | Yes |
+| USDA FoodData Central, SR Legacy (public domain) | About 5,700 more generic foods | Sourced | Yes |
+| India pack from [Open Food Facts](https://world.openfoodfacts.org) (ODbL) | About 5,500 packaged products sold in India, with barcodes | Sourced | Yes |
+| Open Food Facts, live | Everything else with a packet, by name or barcode. India first, then the world | Sourced | Only products you have logged |
+| Your own foods | Anything you add from a label, with its barcode if you scanned it | User | Yes |
 
-Edit `scripts/foods/lists.mjs`, then run `npm run foods` to rebuild `src/data/foods.json` and `src/data/foods-usda.json`. The USDA values are read from the `tempo-food-db` package: food nutrition data from TempoLife (tempolife.app), CC-BY-4.0. Only its USDA rows are used.
+Edit `lists.mjs` or `india.mjs`, then run `npm run foods`. The USDA values are read from the `tempo-food-db` package: food nutrition data from TempoLife (tempolife.app), CC-BY-4.0. Only its USDA rows are used.
 
-Brand search runs when you ask for it, not while you type, because Open Food Facts limits how often it can be called. It sends the search words and nothing else.
+To refresh the India pack, download the CSV export from <https://world.openfoodfacts.org/data> (about 0.9 GB) and run:
+
+```bash
+npm run foods:packaged -- --extract en.openfoodfacts.org.products.csv.gz india.tsv
+npm run foods:packaged -- --build india.tsv
+```
+
+Please use that download and not their search pages, which they ask bots to leave alone. `src/data/foods-packaged.json` stays under the ODbL: see the licence note beside it.
+
+The Indian Nutrient Databank is not used. It has no licence, and most of its values come from tables that need written permission from India's National Institute of Nutrition.
+
+**Search order:** My Pantry, Indian and everyday foods, packaged in India, then the long USDA list. `src/lib/hinglish.ts` holds the words that mean the same food, such as dahi and curd. Add a line there to teach it another.
+
+**Barcodes:** the scanner looks in My Pantry, then the India pack, then asks Open Food Facts. If nobody has the packet, you add it from the label and it is found at once next time. It uses the browser's `BarcodeDetector` where there is one, and the small reader in `src/lib/ean.ts` everywhere else. Pictures never leave the device.
+
+Live search runs when you ask for it, not while you type, because Open Food Facts limits how often it can be called. It sends the words or number and nothing else.
 
 To add an exercise, edit `src/data/exercises.ts`. To add a recipe, edit `src/data/meals.ts`. The tests check that each entry points to muscles, movements, swaps and foods that exist.
 
@@ -60,7 +77,7 @@ The offline list is written at build time by the small plugin in `vite.config.ts
 
 ## Android app
 
-`android/` wraps the built site in a small native app. It carries every file with it and keeps data in its own private storage. Its one permission is internet, used only by the packaged-brand search: `MainActivity` refuses every address except Open Food Facts. It needs Android 8 or newer and an up-to-date Android System WebView. It does not update itself: share a new APK for each version.
+`android/` wraps the built site in a small native app. It carries every file with it and keeps data in its own private storage. It has two permissions. Internet is used only by the packaged-brand search: `MainActivity` refuses every address except Open Food Facts. The camera is used only by the barcode scanner, and Android asks the first time you open it. It needs Android 8 or newer and an up-to-date Android System WebView. It does not update itself: share a new APK for each version.
 
 ```bash
 npm run build

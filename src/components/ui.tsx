@@ -6,6 +6,8 @@ const Icon = ({ children, size = 20 }: { children: ReactNode; size?: number }) =
     {children}
   </svg>
 );
+export const ScanIcon = () => <Icon><path d="M3 6.5V4.5A1.5 1.5 0 0 1 4.5 3h2M13.5 3h2A1.5 1.5 0 0 1 17 4.5v2M17 13.5v2a1.5 1.5 0 0 1-1.5 1.5h-2M6.5 17h-2A1.5 1.5 0 0 1 3 15.5v-2M6.5 7v6M9 7v6M11 7v6M13.5 7v6" /></Icon>;
+export const TorchIcon = () => <Icon><path d="M11 2.5 4.5 11.5H10l-1 6 6.5-9H10z" /></Icon>;
 export const SearchIcon = () => <Icon><circle cx="8.8" cy="8.8" r="5.3" /><path d="m12.8 12.8 4 4" /></Icon>;
 export const GearIcon = () => <Icon><circle cx="10" cy="10" r="2.6" /><path d="M10 2v2.2M10 15.8V18M2 10h2.2M15.8 10H18M4.3 4.3l1.6 1.6M14.1 14.1l1.6 1.6M15.7 4.3l-1.6 1.6M5.9 14.1l-1.6 1.6" /></Icon>;
 export const CloseIcon = () => <Icon><path d="m5 5 10 10M15 5 5 15" /></Icon>;

@@ -78,7 +78,7 @@ export const DISHES = [
   ['Chicken 65', 'fried', { thigh: 200, cornflour: 15, riceflour: 10, egg: 15, oil: 22 }, 210, [['plate', 150]]],
   ['Chilli chicken', 'indo chinese', { thigh: 200, cornflour: 20, egg: 15, capsicum: 50, onion: 50, oil: 24 }, 320, [['plate', 200]]],
   ['Mutton curry', 'goat gosht rogan josh', { goat: 200, onion: 80, tomato: 70, curd: 30, oil: 20 }, 350, [['katori', 150], ['bowl', 250]]],
-  ['Keema matar', 'minced lamb mutton kheema', { lamb: 200, onion: 70, tomato: 60, peas: 40, oil: 8 }, 290, [['katori', 150]]],
+  ['Keema matar', 'minced lamb mutton kheema', { goat: 120, lamb: 80, onion: 70, tomato: 60, peas: 40, oil: 12 }, 290, [['katori', 150]]],
   ['Fish curry', 'machli', { fish: 200, onion: 60, tomato: 70, coconutmilk: 40, oil: 14 }, 380, [['katori', 150], ['bowl', 250]]],
   ['Fish fry', 'machli tawa', { fish: 200, riceflour: 15, oil: 18 }, 185, [['piece', 90]]],
   ['Prawn curry', 'shrimp jhinga', { prawn: 200, onion: 60, tomato: 60, coconutmilk: 60, oil: 12 }, 370, [['katori', 150], ['bowl', 250]]],

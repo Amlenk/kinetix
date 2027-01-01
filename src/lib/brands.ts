@@ -81,33 +81,57 @@ async function ask(url: string): Promise<Answer | 'offline' | 'busy'> {
 }
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+/** One server after another, until one gives an answer. */
+async function firstAnswer(urls: string[]): Promise<Product[] | 'offline' | 'busy'> {
+  for (const [i, url] of urls.entries()) {
+    if (i > 0) await pause(i * 600);
+    const answer = await ask(url);
+    if (answer === 'offline') return 'offline';
+    if (answer !== 'busy') return answer.product ? [answer.product] : (answer.products ?? answer.hits ?? []);
+  }
+  return 'busy';
+}
+const mainSearch = (q: string, india: boolean) =>
+  `${API}/cgi/search.pl?${new URLSearchParams({ search_terms: q, search_simple: '1', action: 'process', json: '1', page_size: '40', fields: FIELDS, app_name: 'KINETIX', ...(india && { countries_tags_en: 'india' }) })}`;
+const backupSearch = (q: string, india: boolean) => `${SEARCH}/search?${new URLSearchParams({ q: india ? `${q} countries_tags:"en:india"` : q, page_size: '40', fields: FIELDS })}`;
+
+/** Fewer good results than this from India, and the whole world is searched as well. */
+export const ENOUGH = 3;
+
 /**
  * Runs only when someone asks for it: the service allows about ten searches a minute.
- * The main search is the most complete but is sometimes overloaded, so a second server and one retry back it up.
+ * Products sold in India come first. The main search is the most complete but is sometimes overloaded, so a second
+ * server and one retry back it up.
  */
 export async function searchBrands(query: string): Promise<BrandResult> {
   const q = query.trim().toLowerCase();
   const known = cache.get(q);
   if (known) return { ok: true, foods: known };
   const code = isBarcode(q) ? q.replace(/\s/g, '') : null;
-  const main = code
-    ? `${API}/api/v2/product/${code}.json?fields=${FIELDS}&app_name=KINETIX`
-    : `${API}/cgi/search.pl?${new URLSearchParams({ search_terms: q, search_simple: '1', action: 'process', json: '1', page_size: '40', fields: FIELDS, app_name: 'KINETIX' })}`;
-  const tries = code ? [main, main] : [main, `${SEARCH}/search?${new URLSearchParams({ q, page_size: '40', fields: FIELDS })}`, main];
-  let answer: Answer | 'offline' | 'busy' = 'busy';
-  for (const [i, url] of tries.entries()) {
-    if (i > 0) await pause(i * 600);
-    answer = await ask(url);
-    if (answer === 'offline') return { ok: false, reason: 'offline' };
-    if (answer !== 'busy') break;
-  }
-  if (typeof answer === 'string') return { ok: false, reason: 'busy' };
   const seen = new Set<string>();
-  const foods = (answer.product ? [answer.product] : (answer.products ?? answer.hits ?? [])).map(readProduct).filter((f): f is FoodItem => {
-    if (!f) return false;
-    const key = `${f.brand} ${f.name} ${f.per100.kcal} ${f.per100.protein}`.toLowerCase();
-    return !seen.has(key) && Boolean(seen.add(key));
-  });
+  const usable = (products: Product[]) =>
+    products.map(readProduct).filter((f): f is FoodItem => {
+      if (!f) return false;
+      const key = `${f.brand} ${f.name} ${f.per100.kcal} ${f.per100.protein}`.toLowerCase();
+      return !seen.has(key) && Boolean(seen.add(key));
+    });
+  let foods: FoodItem[] = [];
+  if (code) {
+    const direct = `${API}/api/v2/product/${code}.json?fields=${FIELDS}&app_name=KINETIX`;
+    const answer = await firstAnswer([direct, backupSearch(`code:${code}`, false), direct]);
+    if (typeof answer === 'string') return { ok: false, reason: answer };
+    foods = usable(answer);
+  } else {
+    const local = await firstAnswer([mainSearch(q, true), backupSearch(q, true)]);
+    if (local === 'offline') return { ok: false, reason: 'offline' };
+    if (local !== 'busy') foods = usable(local);
+    if (foods.length < ENOUGH) {
+      const world = await firstAnswer([mainSearch(q, false), backupSearch(q, false), mainSearch(q, false)]);
+      // A few Indian results are better than an error about the rest.
+      if (typeof world !== 'string') foods = [...foods, ...usable(world)];
+      else if (!foods.length) return { ok: false, reason: world };
+    }
+  }
   cache.set(q, foods);
   return { ok: true, foods };
 }

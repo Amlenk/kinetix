@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { demoSessions } from '../data/demo';
 import { drillsFor, STRETCHES, WARMUPS } from '../data/drills';
 import { EXERCISES, exerciseById, exercisesFor, FILTERS } from '../data/exercises';
@@ -7,11 +7,13 @@ import { foodById, FOODS, MEALS, mealById } from '../data/meals';
 import { MOTIONS } from '../data/motions';
 import { MUSCLES, muscleById } from '../data/muscles';
 import { SPLITS, type Split } from '../data/splits';
-import { DAYS, type FoodLogEntry, type LoggedSet, type Session } from '../data/types';
+import { DAYS, type FoodItem, type FoodLogEntry, type LoggedSet, type Session } from '../data/types';
 import { exportBackup, parseBackup } from '../lib/backup';
-import { isBarcode, readProduct } from '../lib/brands';
+import { cleanCode, codeOf, expandUpcE, isRealCode, lookupBarcode } from '../lib/barcode';
+import { isBarcode, readProduct, searchBrands, type BrandResult } from '../lib/brands';
 import { addDays, dayName, toDateKey, weekStart } from '../lib/dates';
-import { amountText, BASIC_FOODS, cooked, cookText, extraOil, findFood, hasStyles, styleOil, foodFromEntry, loadUsda, looksOff, nearly, portion, searchFoods, toEntry } from '../lib/foods';
+import { amountText, BASIC_FOODS, cooked, cookText, defaultGrams, extraOil, findFood, hasStyles, styleOil, foodFromEntry, loadFoods, looksOff, nearly, packByCode, portion, provenance, searchFoods, searchTiers, toEntry } from '../lib/foods';
+import { readEan } from '../lib/ean';
 import { generateWeek } from '../lib/generator';
 import { BONE, skeletonAt } from '../lib/kinematics';
 import { ACTIVITY, kcalOf, restingKcal, scaleMeal, sumDay, targetsFor, totalMacros } from '../lib/nutrition';
@@ -232,7 +234,7 @@ describe('settings from an older version', () => {
 describe('food search', () => {
   const top = (q: string) => searchFoods(q, [])[0]?.name;
   it('puts the obvious food first', async () => {
-    await loadUsda();
+    await loadFoods();
     const expected: Record<string, string> = {
       banana: 'Banana', roti: 'Roti', chapati: 'Roti', 'masala dosa': 'Masala dosa', samosa: 'Samosa', dahi: 'Curd', anda: 'Boiled egg', 'boiled egg': 'Boiled egg', paneer: 'Paneer',
       'butter chicken': 'Butter chicken', biryani: 'Egg biryani', 'chicken biryani': 'Chicken biryani', rice: 'Steamed rice', maggi: 'Instant masala noodles, cooked', milk: 'Milk', 'whole milk': 'Whole milk', beer: 'Beer', idly: 'Idli', chawal: 'Steamed rice',
@@ -243,7 +245,7 @@ describe('food search', () => {
     expect(searchFoods('rice', []).slice(0, 4).map((f) => f.name)).toContain('Steamed rice');
   });
   it('forgives one typo and finds the long USDA list too', async () => {
-    await loadUsda();
+    await loadFoods();
     expect(top('panner tikka')).toBe('Paneer tikka');
     expect(top('samsoa')).toBe('Samosa');
     expect(top('chiken curry')).toBe('Chicken curry');
@@ -265,14 +267,14 @@ describe('food search', () => {
     expect(portion(idli, 80).kcal).toBeLessThan(130);
   });
   it('gives recipes the same numbers as the search', async () => {
-    await loadUsda();
+    await loadFoods();
     const pairs: [string, string][] = [['almonds', 'c:almonds'], ['peanut-butter', 'c:peanut-butter'], ['honey', 'c:honey'], ['avocado', 'c:avocado'], ['banana', 'c:banana'], ['tuna', 'c:tuna-canned-in-water'], ['oats', 'c:oats-dry'], ['whey', 'c:whey-protein-generic'], ['roti', 'd:roti'], ['paneer', 'c:paneer'], ['chicken', 'c:chicken-breast-cooked'], ['bread', 'c:brown-bread']];
     expect(foodById.get('bread')!.per100).toEqual({ kcal: 252, protein: 12.5, carbs: 42.7, fat: 3.5 });
     for (const [recipe, search] of pairs) expect(findFood(search, [])!.per100, recipe).toMatchObject(foodById.get(recipe)!.per100);
     // The rest come from the long list. Each must exist there or in the everyday list with exactly these values.
     const same = (a: { kcal: number; protein: number; carbs: number; fat: number }, b: typeof a) => a.kcal === b.kcal && a.protein === b.protein && a.carbs === b.carbs && a.fat === b.fat;
     const word: Record<string, string> = { tofu: 'tofu firm', prawns: 'shrimp cooked', rajma: 'kidney beans cooked', moong: 'mung beans raw', rice: 'rice white long-grain cooked', 'sweet-potato': 'sweet potato baked', pepper: 'peppers sweet red raw', spinach: 'spinach raw', broccoli: 'broccoli cooked boiled drained' };
-    for (const [id, q] of Object.entries(word)) expect(searchFoods(q, [], 200).some((f) => same(f.per100, foodById.get(id)!.per100)), id).toBe(true);
+    for (const [id, q] of Object.entries(word)) expect(searchFoods(q, []).slice(0, 200).some((f) => same(f.per100, foodById.get(id)!.per100)), id).toBe(true);
   });
   it('writes a log entry that keeps the label calories and can be reopened', () => {
     const beer = BASIC_FOODS.find((f) => f.name === 'Beer')!;
@@ -654,5 +656,248 @@ describe('moving from 1.1.1 to 2', () => {
     expect(bad({ weights: [{ date: '2027-01-01', kg: 80 }, { date: '2027-01-01', kg: 81 }] })).toBe(false);
     expect(bad({ combos: [{ id: 'c', name: 'Empty', items: [] }] })).toBe(false);
     expect(parseBackup(JSON.stringify({ ...old(), version: 3 })).ok).toBe(false);
+  });
+});
+
+/* Version 2.1 ------------------------------------------------------------- */
+
+const names = (list: FoodItem[]) => list.map((f) => f.name);
+const own = (name: string, extra: Partial<FoodItem> = {}): FoodItem => ({ id: `m:${name}`, name, per100: { kcal: 100, protein: 5, carbs: 10, fat: 4 }, servings: [], unit: 'g', source: 'mine', ...extra });
+
+describe('Indian food search', () => {
+  it('finds the same food under every common name', async () => {
+    await loadFoods();
+    const expected: [string, string][] = [
+      ['chapati', 'Roti'], ['phulka', 'Roti'], ['chappati', 'Roti'], ['dahi', 'Curd'], ['cheela', 'Besan chilla'], ['chila', 'Besan chilla'], ['parantha', 'Plain paratha'], ['alu paratha', 'Aloo paratha'],
+      ['chawal', 'Steamed rice'], ['okra masala', 'Bhindi masala'], ['lady finger masala', 'Bhindi masala'], ['kidney beans', 'Rajma masala'], ['chickpea curry', 'Chole'], ['chhole', 'Chole'], ['gram flour', 'Besan, gram flour'],
+      ['flattened rice', 'Poha'], ['idly', 'Idli'], ['dosai', 'Plain dosa'], ['khichri', 'Khichdi'], ['daal makhani', 'Dal makhani'], ['aloo gobhi', 'Aloo gobi'], ['mutter paneer', 'Matar paneer'], ['brinjal bharta', 'Baingan bharta'],
+      ['fox nuts', 'Makhana, plain'], ['sattu paratha', 'Sattu paratha'], ['panir butter masala', 'Paneer butter masala'], ['poori bhaji', 'Puri bhaji'], ['biriyani chicken', 'Chicken biryani'], ['sambhar', 'Sambar'], ['karahi chicken', 'Kadai chicken'], ['mung dal', 'Moong dal'],
+    ];
+    for (const [typed, want] of expected) expect(names(searchTiers(typed, []).indian).slice(0, 3), typed).toContain(want);
+    expect(names(searchTiers('aloo sabji', []).indian).some((n) => /aloo/i.test(n))).toBe(true);
+  });
+  it('hears spellings that are in no list', async () => {
+    await loadFoods();
+    for (const [typed, want] of [['khakhraa', 'Khakhra'], ['rasgoola', 'Rasgulla'], ['dhoklaa', 'Dhokla'], ['upmaa', 'Upma'], ['malpuaa', 'Malpua']] as const) expect(names(searchTiers(typed, []).indian), typed).toContain(want);
+  });
+  it('keeps the order: My Pantry, Indian, packaged in India, USDA', async () => {
+    await loadFoods();
+    const mine = [own('Zesty paneer thing')];
+    for (const q of ['paneer', 'milk', 'oats', 'bread', 'peanut butter', 'rice']) {
+      const t = searchTiers(q, mine);
+      expect(names(searchFoods(q, mine)), q).toEqual(names([...t.pantry, ...t.indian, ...t.packaged, ...t.usda]));
+      expect(t.indian.every((f) => /^[cd]:/.test(f.id)) && t.packaged.every((f) => f.id.startsWith('o:')) && t.usda.every((f) => f.id.startsWith('u:')), q).toBe(true);
+      expect(t.indian.length && t.packaged.length, q).toBeGreaterThan(0);
+    }
+    expect(searchFoods('paneer', mine)[0]!.name).toBe('Zesty paneer thing');
+    expect(searchFoods('paneer', mine)[1]!.name).toBe('Paneer');
+  });
+  it('shows a saved brand once, in My Pantry', async () => {
+    await loadFoods();
+    const saved = searchTiers('amul paneer', []).packaged[0]!;
+    const t = searchTiers('amul paneer', [saved]);
+    expect(t.pantry).toEqual([saved]);
+    expect(t.packaged.some((f) => f.id === saved.id)).toBe(false);
+  });
+  it('still finds English-only USDA foods', async () => {
+    await loadFoods();
+    expect(searchTiers('zucchini', []).usda.length).toBeGreaterThan(0);
+    expect(searchTiers('kidney beans', []).usda.length).toBeGreaterThan(0);
+  });
+});
+
+describe('Indian food data', () => {
+  it('has believable numbers, unique ids and real servings', async () => {
+    const india = (await import('../data/foods-india.json')).default as unknown as [string, string, string, number, number, number, number, ...unknown[]][];
+    const ids = [...india.map((f) => f[0]), ...BASIC_FOODS.map((f) => f.id)];
+    expect(unique(ids)).toBe(true);
+    expect(india.filter((f) => f[0].startsWith('d:')).length).toBeGreaterThanOrEqual(290);
+    for (const [, name, , kcal, protein, carbs, fat, ...rest] of india) {
+      expect(protein + carbs + fat, name).toBeLessThanOrEqual(101);
+      expect(kcal, name).toBeLessThanOrEqual(900);
+      expect((rest[4] as unknown[]).length, name).toBeGreaterThan(0);
+    }
+  });
+  it('labels every food as Sourced, Estimate or User', async () => {
+    await loadFoods();
+    expect(provenance(own('x')).tag).toBe('User');
+    expect(provenance(searchTiers('litti chokha', []).indian[0]!).tag).toBe('Estimate');
+    expect(provenance(searchTiers('ragi flour', []).indian[0]!).tag).toBe('Estimate');
+    expect(provenance(searchTiers('toor dal raw', []).indian[0]!).tag).toBe('Sourced');
+    expect(provenance(searchTiers('amul', []).packaged[0]!).tag).toBe('Sourced');
+  });
+  it('offers cooking styles on dishes cooked in fat, mustard and coconut oil included', async () => {
+    await loadFoods();
+    for (const n of ['begun bhaja', 'avial', 'dal fry']) expect(hasStyles(searchTiers(n, []).indian[0]!), n).toBe(true);
+    for (const n of ['kulfi', 'salted lassi', 'kachumber']) expect(hasStyles(searchTiers(n, []).indian[0]!), n).toBe(false);
+  });
+  it('packs only brands that pass the same checks as a live search', async () => {
+    await loadFoods();
+    const pack = (await import('../data/foods-packaged.json')).default as unknown as (string | number | null)[][];
+    expect(pack.length).toBeGreaterThan(4000);
+    expect(unique(pack.map((r) => String(r[0])))).toBe(true);
+    for (const r of pack) {
+      const [code, name, , kcal, protein, carbs, fat] = r as [string, string, string, number, number, number, number];
+      expect(isRealCode(code), `${code} ${name}`).toBe(true);
+      expect(protein + carbs + fat, name).toBeLessThanOrEqual(105);
+      expect(kcal, name).toBeLessThanOrEqual(930);
+    }
+    const brands = new Set(pack.map((r) => r[2]));
+    for (const b of ['Amul', 'Mother Dairy', 'Milky Mist', 'Epigamia', 'iD Fresh', 'Akshayakalpa', 'Pintola', 'MyFitness', 'The Health Factory', 'Britannia', 'Yoga Bar', 'The Whole Truth', 'MuscleBlaze', 'Avvatar', 'Optimum Nutrition', 'Nakpro', 'AS-IT-IS', 'Nutrabay', 'FuelOne']) expect(brands.has(b), b).toBe(true);
+  });
+});
+
+describe('barcodes', () => {
+  const none = async (): Promise<BrandResult> => ({ ok: true, foods: [] });
+  const never = async (): Promise<BrandResult> => { throw new Error('asked the internet'); };
+
+  it('checks the last digit and treats UPC and EAN as one number', () => {
+    expect([isRealCode('8901262010016'), isRealCode('8901262010017'), isRealCode('96385074'), isRealCode('123')]).toEqual([true, false, true, false]);
+    expect(cleanCode('036000291452')).toBe('0036000291452');
+    expect(cleanCode('8 901262 010016')).toBe('8901262010016');
+    expect(expandUpcE('04252614')).toBe('042100005264');
+    expect(cleanCode('04252614', 'upc_e')).toBe('0042100005264');
+  });
+  it('looks in My Pantry, then the India pack, then online', async () => {
+    await loadFoods();
+    const packed = searchTiers('amul butter', []).packaged[0]!;
+    const code = codeOf(packed)!;
+    const mine = own('My butter', { barcode: code });
+    expect(await lookupBarcode(code, [packed, mine], never)).toEqual({ found: true, from: 'pantry', food: mine });
+    expect(await lookupBarcode(code, [packed], never)).toMatchObject({ from: 'pantry', food: { id: packed.id } });
+    expect(await lookupBarcode(code, [], never)).toMatchObject({ from: 'pack', food: { id: packed.id } });
+    const unknown = '4006381333931';
+    expect(packByCode(unknown)).toBeUndefined();
+    const live: FoodItem = { ...packed, id: `o:${unknown}` };
+    expect(await lookupBarcode(unknown, [], async () => ({ ok: true, foods: [live] }))).toEqual({ found: true, from: 'online', food: live });
+  });
+  it('starts packets without a serving at a sensible amount', () => {
+    const brand = (kcal: number, unit: 'g' | 'ml' = 'g', servings: FoodItem['servings'] = []) => defaultGrams(own('b', { source: 'brand', unit, servings, per100: { kcal, protein: 1, carbs: 1, fat: 1 } }));
+    expect([brand(740), brand(450), brand(60), brand(60, 'ml'), brand(740, 'g', [{ label: 'tbsp', grams: 14 }])]).toEqual([10, 30, 100, 200, 14]);
+  });
+  it('asks you to add what nobody has, and finds it offline from then on', async () => {
+    const code = '4006381333931';
+    expect(await lookupBarcode(code, [], none)).toEqual({ found: false, reason: 'missing' });
+    expect(await lookupBarcode(code, [], async () => ({ ok: false, reason: 'offline' }))).toEqual({ found: false, reason: 'offline' });
+    const added = own('New protein bar', { barcode: code });
+    expect(await lookupBarcode(code, [added], never)).toEqual({ found: true, from: 'pantry', food: added });
+  });
+  it('never returns a different product than the one scanned', async () => {
+    const other = own('Other', { id: 'o:8901262010016', source: 'brand' });
+    expect(await lookupBarcode('4006381333931', [], async () => ({ ok: true, foods: [other] }))).toEqual({ found: false, reason: 'missing' });
+  });
+});
+
+describe('the built-in barcode reader', () => {
+  const L = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011'];
+  const FIRST = ['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL'];
+  const flip = (s: string) => [...s].map((c) => (c === '1' ? '0' : '1')).join('');
+  const back = (s: string) => [...s].reverse().join('');
+  const bars = (code: string) => {
+    const half = code.length === 8 ? 4 : 6;
+    const d = [...(half === 6 ? code.slice(1) : code)].map(Number);
+    const sides = half === 6 ? FIRST[Number(code[0])]! : 'LLLL';
+    return `101${d.slice(0, half).map((n, i) => (sides[i] === 'L' ? L[n]! : back(flip(L[n]!)))).join('')}01010${d.slice(half).map((n) => flip(L[n]!)).join('')}101`;
+  };
+  let seed = 11;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  /** Draws a packet the way a camera sees it: tilted, soft, grainy and unevenly lit. */
+  function photo(code: string, { module = 3, tilt = 0, blur = 0, noise = 0, shade = 0, turned = false } = {}) {
+    const pattern = bars(code);
+    const width = 640;
+    const height = 240;
+    const gray = new Float32Array(width * height);
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        let sum = 0;
+        const steps = 5;
+        for (let s = 0; s < steps; s++) {
+          const px = x + ((s + 0.5) / steps - 0.5) * (1 + blur * 2);
+          const u = (px - width / 2) * Math.cos(tilt) + (y - height / 2) * Math.sin(tilt);
+          const v = -(px - width / 2) * Math.sin(tilt) + (y - height / 2) * Math.cos(tilt);
+          const at = Math.floor(u / module + pattern.length / 2);
+          sum += Math.abs(v) < 90 && pattern[at] === '1' ? 35 : 215;
+        }
+        gray[y * width + x] = (sum / steps) * (1 - (shade * x) / width) + (random() - 0.5) * noise;
+      }
+    const [w, h] = turned ? [height, width] : [width, height];
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data.fill(gray[turned ? x * width + y : y * width + x]!, (y * w + x) * 4, (y * w + x) * 4 + 3);
+    return { data, width: w, height: h };
+  }
+  const CODES = ['8901262010016', '8906116954805', '4006381333931', '0036000291452', '5901234123457', '96385074'];
+
+  it('reads clean, tilted, soft, grainy, shaded and sideways packets', () => {
+    for (const code of CODES)
+      for (const look of [{}, { tilt: 0.12 }, { tilt: -0.1, noise: 30 }, { blur: 0.8, noise: 20 }, { module: 2, noise: 15 }, { shade: 0.5, noise: 20 }, { turned: true }, { tilt: Math.PI }])
+        expect(readEan(photo(code, look)), `${code} ${JSON.stringify(look)}`).toBe(code);
+  });
+  it('sees nothing in noise, stripes or a blank wall', () => {
+    for (let k = 0; k < 60; k++) {
+      const width = 400;
+      const height = 120;
+      const data = new Uint8ClampedArray(width * height * 4);
+      const stripes = Array.from({ length: width }, () => random());
+      let level = 0;
+      for (let x = 0; x < width; x++) {
+        if (stripes[x]! < 0.35) level = level ? 0 : 255;
+        for (let y = 0; y < height; y++) data.fill(k % 3 === 0 ? random() * 255 : k % 3 === 1 ? level : 200, (y * width + x) * 4, (y * width + x) * 4 + 3);
+      }
+      expect(readEan({ data, width, height })).toBeNull();
+    }
+  });
+});
+
+describe('India-first brand search', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const product = (n: number) => ({ code: `890000000${n}`, product_name: `Thing ${n}`, brands: 'B', nutriments: { 'energy-kcal_100g': 100 + n, proteins_100g: 5, carbohydrates_100g: 10, fat_100g: 4 } });
+  const serve = (answer: (url: string) => unknown) => {
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      calls.push(url);
+      const body = answer(url);
+      return body ? new Response(JSON.stringify(body)) : new Response('busy', { status: 503 });
+    });
+    return calls;
+  };
+  const india = (url: string) => /countries_tags/.test(decodeURIComponent(url));
+
+  it('asks India only, when India has enough', async () => {
+    const calls = serve(() => ({ products: [1, 2, 3].map(product) }));
+    const r = await searchBrands('enough query');
+    expect(r.ok && r.foods).toHaveLength(3);
+    expect(calls).toHaveLength(1);
+    expect(india(calls[0]!)).toBe(true);
+  });
+  it('adds the rest of the world after Indian products when there are too few', async () => {
+    const calls = serve((url) => ({ products: india(url) ? [product(1)] : [product(1), product(7), product(8)] }));
+    const r = await searchBrands('few query');
+    expect(r.ok && r.foods.map((f) => f.name)).toEqual(['Thing 1', 'Thing 7', 'Thing 8']);
+    expect(calls.map(india)).toEqual([true, false]);
+  });
+  it('uses the backup server for searches and barcodes', async () => {
+    const calls = serve((url) => (url.startsWith('https://search.') ? { hits: [product(1), product(2), product(3)] } : null));
+    expect((await searchBrands('backup query')).ok).toBe(true);
+    expect(calls.every((u) => /^https:\/\/(world|search)\.openfoodfacts\.org\//.test(u))).toBe(true);
+    const codes = serve((url) => (url.startsWith('https://search.') ? { hits: [product(4)] } : null));
+    const r = await searchBrands('8900000004');
+    expect(r.ok && r.foods[0]!.name).toBe('Thing 4');
+    expect(codes[0]).toContain('/api/v2/product/8900000004');
+  });
+});
+
+describe('moving from 2.0 to 2.1', () => {
+  it('opens a 2.0.0 backup unchanged, and keeps barcodes in new ones', () => {
+    const state = { ...data.get(), plan: week(SPLITS[0]!), myFoods: [own('Old food')], weights: [{ date: '2027-01-01', kg: 80 }] };
+    const v20 = JSON.stringify({ app: 'kinetix', version: 2, exportedAt: '2027-01-01T00:00:00.000Z', data: state });
+    expect(parseBackup(v20)).toEqual({ ok: true, data: JSON.parse(JSON.stringify(state)) });
+    const now = { ...state, myFoods: [own('Scanned bar', { barcode: '4006381333931' }), ...state.myFoods] };
+    const again = parseBackup(exportBackup(now));
+    expect(again.ok && again.data.myFoods).toEqual(now.myFoods);
+    const bad = { ...now, myFoods: [{ ...own('Bad'), barcode: 'DROP TABLE' }] };
+    expect(parseBackup(exportBackup(bad as typeof now)).ok).toBe(false);
+  });
+  it('keeps every food id that 2.0 could have logged', () => {
+    for (const id of ['d:roti', 'd:butter-chicken', 'd:keema-matar', 'd:nimbu-pani', 'c:paneer', 'c:whey-protein-generic']) expect(findFood(id, []), id).toBeDefined();
   });
 });
