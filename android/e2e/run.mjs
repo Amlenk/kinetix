@@ -208,7 +208,7 @@ try {
     await again.getByRole('button', { name: /^Log 1 dosa/ }).first().click(); await wait(300);
     await box.fill('muscleblaze whey'); await again.getByRole('button', { name: /^Search online brands/ }).click();
     // Each server on its own, so a pass above cannot hide a broken fallback.
-    for (const url of ['https://world.openfoodfacts.org/cgi/search.pl?search_terms=oreo&json=1&page_size=2&fields=code', 'https://search.openfoodfacts.org/search?q=oreo&page_size=2&fields=code', 'https://world.openfoodfacts.org/api/v2/product/8906116954805.json?fields=code', 'https://world.openfoodfacts.org/cgi/search.pl?search_terms=whey&json=1&page_size=3&fields=code,countries_tags&countries_tags_en=india', 'https://search.openfoodfacts.org/search?q=whey%20countries_tags%3A%22en%3Aindia%22&page_size=3&fields=code,countries_tags', 'https://search.openfoodfacts.org/search?q=code%3A8906116954805&page_size=2&fields=code']) {
+    for (const url of ['https://world.openfoodfacts.org/cgi/search.pl?search_terms=oreo&json=1&page_size=2&fields=code', 'https://search.openfoodfacts.org/search?q=oreo&page_size=2&fields=code', 'https://world.openfoodfacts.org/api/v2/product/8906116954805.json?fields=code', 'https://world.openfoodfacts.org/cgi/search.pl?search_terms=whey&json=1&page_size=3&fields=code,countries_tags&countries_tags_en=india', 'https://search.openfoodfacts.org/search?q=whey&page_size=3&fields=code,countries_tags', 'https://search.openfoodfacts.org/search?q=code%3A8906116954805&page_size=2&fields=code']) {
       log.push(`INFO ${new URL(url).host}${new URL(url).pathname}: ${await again.evaluate((u) => fetch(u, { credentials: 'omit' }).then(async (r) => `${r.status} ${(await r.text()).replace(/\s+/g, ' ').slice(0, 170)}`, (e) => String(e)), url)}`);
     }
     const brands = again.locator('section[aria-label="Online brands"]');
@@ -233,7 +233,7 @@ try {
     const on = await again.getByText('Camera on. Hold the barcode').waitFor({ state: 'attached', timeout: 20000 }).then(() => true, () => false);
     await shot('scanner');
     check('the camera starts once it is allowed', on && cameraAllowed());
-    const using = () => /Device \d+ is open|Client Package Name: app\.kinetix/.test(adb('shell', 'dumpsys', 'media.camera'));
+    const using = () => (/Active Camera Clients:([\s\S]*?)\n\]/.exec(adb('shell', 'dumpsys', 'media.camera'))?.[1] ?? '').includes(PKG);
     const during = using();
     await b2('Close').click(); await wait(1500);
     check('closing the scanner turns the camera off', during && !using(), `${during} then ${using()}`);
@@ -241,6 +241,7 @@ try {
     await scan.click();
     const read = await again.locator('dialog[open] h2', { hasText: 'Amul Butter' }).waitFor({ timeout: 20000 }).then(() => true, () => false);
     await shot('scanned');
+    log.push(`INFO video ${await again.evaluate(() => { const v = document.querySelector('video'); return v ? [v.videoWidth, v.videoHeight, v.readyState, v.paused].join(' ') : 'closed'; })}`);
     check('a scanned packet opens from the offline pack', read);
     back(); await wait(700);
 

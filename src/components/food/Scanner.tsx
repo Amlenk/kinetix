@@ -105,23 +105,33 @@ function Camera() {
       if (can.torch) setTorch(false);
       if (can.focusMode?.includes('continuous')) void camera!.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => {});
       el.srcObject = stream;
-      await el.play().catch(() => {});
-      let detector = await nativeDetector();
-      if (!live) return;
+      void el.play().catch(() => {});
       setView('on');
       const canvas = document.createElement('canvas');
       const pen = canvas.getContext('2d', { willReadFrequently: true });
       let last = '';
+      // Two readers run side by side, and neither waits for the other. Android's own one is stronger, but on a new
+      // phone it first has to download a part from Google, and until then it can stay silent or never answer.
+      let detector: Detector | null = null;
+      let asking = false;
+      let heard: string | null = null;
+      void nativeDetector().then((d) => { detector = d; });
 
-      const read = async (): Promise<string | null> => {
-        if (detector) {
-          try {
-            const hit = (await detector.detect(el)).map((d) => cleanCode(d.rawValue, d.format)).find(isRealCode);
-            return hit ?? null;
-          } catch {
-            detector = null; // It exists but does not work on this device. Use ours from now on.
-          }
+      const read = (): string | null => {
+        if (detector && !asking) {
+          asking = true;
+          detector.detect(el).then(
+            (hits) => {
+              asking = false;
+              heard = hits.map((d) => cleanCode(d.rawValue, d.format)).find(isRealCode) ?? null;
+            },
+            () => {
+              asking = false;
+              detector = null; // It exists but does not work on this device.
+            },
+          );
         }
+        if (heard) return heard;
         if (!pen || !el.videoWidth) return null;
         // The part of the picture around the frame is enough, and quick to read.
         const w = el.videoWidth * 0.9;
@@ -136,17 +146,17 @@ function Camera() {
         last = code ?? last;
         return sure ? cleanCode(code) : null;
       };
-      const loop = async () => {
-        const code = el.readyState >= 2 ? await read() : null;
+      const loop = () => {
         if (!live) return;
+        const code = el.readyState >= 2 ? read() : null;
         if (code) {
           stop();
           setView('paused');
           return void look(code);
         }
-        timer = setTimeout(() => void loop(), 100);
+        timer = setTimeout(loop, 100);
       };
-      void loop();
+      loop();
     };
     document.addEventListener('visibilitychange', onHide);
     void start();

@@ -860,7 +860,7 @@ describe('India-first brand search', () => {
     });
     return calls;
   };
-  const india = (url: string) => /countries_tags/.test(decodeURIComponent(url));
+  const india = (url: string) => url.includes('countries_tags_en=india');
 
   it('asks India only, when India has enough', async () => {
     const calls = serve(() => ({ products: [1, 2, 3].map(product) }));
@@ -876,8 +876,10 @@ describe('India-first brand search', () => {
     expect(calls.map(india)).toEqual([true, false]);
   });
   it('uses the backup server for searches and barcodes', async () => {
-    const calls = serve((url) => (url.startsWith('https://search.') ? { hits: [product(1), product(2), product(3)] } : null));
-    expect((await searchBrands('backup query')).ok).toBe(true);
+    const calls = serve((url) => (url.startsWith('https://search.') ? { hits: [product(5), { ...product(6), countries_tags: ['en:france', 'en:india'] }, product(7)] } : null));
+    const found = await searchBrands('backup query');
+    expect(found.ok && found.foods.map((f) => f.name)).toEqual(['Thing 6', 'Thing 5', 'Thing 7']);
+    expect(calls).toHaveLength(2);
     expect(calls.every((u) => /^https:\/\/(world|search)\.openfoodfacts\.org\//.test(u))).toBe(true);
     const codes = serve((url) => (url.startsWith('https://search.') ? { hits: [product(4)] } : null));
     const r = await searchBrands('8900000004');

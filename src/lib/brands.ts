@@ -5,7 +5,7 @@ import { round } from './units';
 /** Open Food Facts: packaged products entered by volunteers, free to use under the ODbL. */
 const API = 'https://world.openfoodfacts.org';
 const SEARCH = 'https://search.openfoodfacts.org';
-const FIELDS = 'code,product_name,product_name_en,brands,quantity,serving_size,serving_quantity,nutriments';
+const FIELDS = 'code,product_name,product_name_en,brands,quantity,serving_size,serving_quantity,nutriments,countries_tags';
 
 interface Product {
   code?: unknown;
@@ -16,6 +16,7 @@ interface Product {
   serving_size?: unknown;
   serving_quantity?: unknown;
   nutriments?: Record<string, unknown>;
+  countries_tags?: unknown;
 }
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#39;/g, '’').replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const number = (v: unknown) => {
@@ -93,7 +94,11 @@ async function firstAnswer(urls: string[]): Promise<Product[] | 'offline' | 'bus
 }
 const mainSearch = (q: string, india: boolean) =>
   `${API}/cgi/search.pl?${new URLSearchParams({ search_terms: q, search_simple: '1', action: 'process', json: '1', page_size: '40', fields: FIELDS, app_name: 'KINETIX', ...(india && { countries_tags_en: 'india' }) })}`;
-const backupSearch = (q: string, india: boolean) => `${SEARCH}/search?${new URLSearchParams({ q: india ? `${q} countries_tags:"en:india"` : q, page_size: '40', fields: FIELDS })}`;
+/** The second server cannot be asked for one country, so it is asked for more and India is put first here. */
+const backupSearch = (q: string, size = '100') => `${SEARCH}/search?${new URLSearchParams({ q, page_size: size, fields: FIELDS })}`;
+/** Sold in India, or carrying one of the barcodes that start with 890, which are given out there. */
+const isIndian = (p: Product) => (Array.isArray(p.countries_tags) && p.countries_tags.includes('en:india')) || (typeof p.code === 'string' && /^0?890\d{10}$/.test(p.code));
+const indianFirst = (products: Product[]) => [...products.filter(isIndian), ...products.filter((p) => !isIndian(p))];
 
 /** Fewer good results than this from India, and the whole world is searched as well. */
 export const ENOUGH = 3;
@@ -118,17 +123,17 @@ export async function searchBrands(query: string): Promise<BrandResult> {
   let foods: FoodItem[] = [];
   if (code) {
     const direct = `${API}/api/v2/product/${code}.json?fields=${FIELDS}&app_name=KINETIX`;
-    const answer = await firstAnswer([direct, backupSearch(`code:${code}`, false), direct]);
+    const answer = await firstAnswer([direct, backupSearch(`code:${code}`, '2'), direct]);
     if (typeof answer === 'string') return { ok: false, reason: answer };
     foods = usable(answer);
   } else {
-    const local = await firstAnswer([mainSearch(q, true), backupSearch(q, true)]);
+    const local = await firstAnswer([mainSearch(q, true)]);
     if (local === 'offline') return { ok: false, reason: 'offline' };
     if (local !== 'busy') foods = usable(local);
     if (foods.length < ENOUGH) {
-      const world = await firstAnswer([mainSearch(q, false), backupSearch(q, false), mainSearch(q, false)]);
+      const world = await firstAnswer(local === 'busy' ? [backupSearch(q), mainSearch(q, false)] : [mainSearch(q, false), backupSearch(q)]);
       // A few Indian results are better than an error about the rest.
-      if (typeof world !== 'string') foods = [...foods, ...usable(world)];
+      if (typeof world !== 'string') foods = [...foods, ...usable(indianFirst(world))].slice(0, 40);
       else if (!foods.length) return { ok: false, reason: world };
     }
   }
